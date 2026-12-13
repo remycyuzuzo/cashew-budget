@@ -1,0 +1,207 @@
+{
+  "templates": [
+    {
+      "template_id": "kenya-mobile",
+      "version": 1,
+      "immutable": true,
+      "provider": "Kenya Mobile",
+      "sender": "KMONEY",
+      "wallet_id": "kes-wallet",
+      "fallback_category_id": "uncategorized-expense",
+      "direction": "expense",
+      "locale": "en-KE",
+      "timezone": "Africa/Nairobi",
+      "priority": 10,
+      "required_phrases": ["Paid", " on "],
+      "excluded_phrases": ["failed", "pending"],
+      "currency_aliases": { "KSh": "KES", "KES": "KES" },
+      "fields": [
+        { "field": "provider_reference", "required": true, "after": "Ref ", "before": ":", "occurrence": 1 },
+        { "field": "principal", "required": true, "after": "Paid ", "before": " to ", "occurrence": 1 },
+        { "field": "title", "required": true, "after": " to ", "before": " on ", "occurrence": 1 },
+        { "field": "event_time", "required": true, "after": " on ", "before": ".", "occurrence": 1 },
+        { "field": "fee", "required": false, "after": " fee ", "before": ".", "occurrence": 1 }
+      ]
+    },
+    {
+      "template_id": "card-purchase",
+      "version": 3,
+      "immutable": true,
+      "provider": "Sample Card",
+      "sender": "CARD",
+      "wallet_id": "usd-card",
+      "fallback_category_id": "uncategorized-expense",
+      "direction": "expense",
+      "locale": "en-US",
+      "timezone": "Africa/Kigali",
+      "priority": 20,
+      "required_phrases": ["CARD OK", " spent at "],
+      "excluded_phrases": ["declined", "reversed"],
+      "currency_aliases": { "USD": "USD" },
+      "fields": [
+        { "field": "principal", "required": true, "after": "CARD OK • ", "before": " spent at ", "occurrence": 1 },
+        { "field": "title", "required": true, "after": " spent at ", "before": " • fee ", "occurrence": 1 },
+        { "field": "fee", "required": false, "after": " • fee ", "before": " • ref ", "occurrence": 1 },
+        { "field": "provider_reference", "required": true, "after": " • ref ", "before": " • ", "occurrence": 1 },
+        { "field": "event_time", "required": true, "after": "US77 • ", "before": null, "occurrence": 1 }
+      ]
+    },
+    {
+      "template_id": "salary-credit",
+      "version": 2,
+      "immutable": true,
+      "provider": "Sample Payroll",
+      "sender": "SALARY",
+      "wallet_id": "usd-card",
+      "fallback_category_id": "salary",
+      "direction": "income",
+      "locale": "fr-RW",
+      "timezone": "Africa/Kigali",
+      "priority": 30,
+      "required_phrases": ["sent", " ref "],
+      "excluded_phrases": ["pending", "recalled"],
+      "currency_aliases": { "USD": "USD" },
+      "fields": [
+        { "field": "title", "required": true, "after": "SALARY✓ ", "before": " sent ", "occurrence": 1 },
+        { "field": "principal", "required": true, "after": " sent ", "before": " on ", "occurrence": 1 },
+        { "field": "event_time", "required": true, "after": " on ", "before": " ref ", "occurrence": 1 },
+        { "field": "provider_reference", "required": true, "after": " ref ", "before": null, "occurrence": 1 },
+        { "field": "fee", "required": false, "after": " fee ", "before": null, "occurrence": 1 }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "rule_id": "weekday-books",
+      "version": 4,
+      "name": "Small weekday book purchases",
+      "enabled": true,
+      "priority": 10,
+      "conditions": [
+        { "type": "contact", "contact_id": "contact-books" },
+        { "type": "currency", "currency": "USD" },
+        { "type": "amount", "currency": "USD", "minimum": "0.01", "maximum": "50" },
+        { "type": "weekday", "days": ["mon", "tue", "wed", "thu", "fri"] },
+        { "type": "local_time", "start": "08:00", "end": "18:00", "timezone": "Africa/Kigali" }
+      ],
+      "target_category_id": "books",
+      "direction": "expense"
+    }
+  ],
+  "simulations": [
+    {
+      "request": {
+        "template_index": 0,
+        "sender": "KMONEY",
+        "received_at": "2026-12-13T08:16:00+03:00",
+        "message": "Ref KES42: Paid KSh 2,500 to Café ☕ Nairobi on 2026-12-13 08:15:00.",
+        "rule_indexes": []
+      },
+      "result": {
+        "status": "matched",
+        "template_id": "kenya-mobile",
+        "template_version": 1,
+        "extractions": [
+          { "field": "provider_reference", "raw": "KES42", "normalized": "KES42", "span": { "start": 4, "end": 9, "unit": "utf8_byte" } },
+          { "field": "principal", "raw": "KSh 2,500", "normalized": "2500 KES", "span": { "start": 16, "end": 25, "unit": "utf8_byte" } },
+          { "field": "title", "raw": "Café ☕ Nairobi", "normalized": "Café ☕ Nairobi", "span": { "start": 29, "end": 46, "unit": "utf8_byte" } },
+          { "field": "event_time", "raw": "2026-12-13 08:15:00", "normalized": "2026-12-13T05:15:00Z", "span": { "start": 50, "end": 69, "unit": "utf8_byte" } }
+        ],
+        "warnings": ["fee_missing", "uncategorized"],
+        "proposed_transaction": {
+          "wallet_id": "kes-wallet", "category_id": "uncategorized-expense",
+          "title": "Café ☕ Nairobi", "amount": "-2500", "currency": "KES",
+          "income": false, "paid": true, "occurred_at": "2026-12-13T05:15:00Z",
+          "fee": null, "needs_review": true
+        },
+        "matched_reason": {
+          "strategy": "fallback", "category_id": "uncategorized-expense",
+          "needs_review": true, "condition_results": []
+        }
+      }
+    },
+    {
+      "request": {
+        "template_index": 1,
+        "sender": "CARD",
+        "received_at": "2026-12-13T09:21:00+02:00",
+        "message": "CARD OK • USD 12.50 spent at Niño Books • fee USD 0.25 • ref US77 • 2026-12-13T09:20:00+02:00",
+        "rule_indexes": [0]
+      },
+      "result": {
+        "status": "matched",
+        "template_id": "card-purchase",
+        "template_version": 3,
+        "extractions": [
+          { "field": "principal", "raw": "USD 12.50", "normalized": "12.50 USD", "span": { "start": 12, "end": 21, "unit": "utf8_byte" } },
+          { "field": "title", "raw": "Niño Books", "normalized": "Niño Books", "span": { "start": 31, "end": 42, "unit": "utf8_byte" } },
+          { "field": "fee", "raw": "USD 0.25", "normalized": "0.25 USD", "span": { "start": 51, "end": 59, "unit": "utf8_byte" } },
+          { "field": "provider_reference", "raw": "US77", "normalized": "US77", "span": { "start": 68, "end": 72, "unit": "utf8_byte" } },
+          { "field": "event_time", "raw": "2026-12-13T09:20:00+02:00", "normalized": "2026-12-13T07:20:00Z", "span": { "start": 77, "end": 102, "unit": "utf8_byte" } }
+        ],
+        "warnings": [],
+        "proposed_transaction": {
+          "wallet_id": "usd-card", "category_id": "books", "title": "Niño Books",
+          "amount": "-12.50", "currency": "USD", "income": false, "paid": true,
+          "occurred_at": "2026-12-13T07:20:00Z", "fee": "0.25", "needs_review": false
+        },
+        "matched_reason": {
+          "strategy": "contact", "category_id": "books", "needs_review": false,
+          "contact_id": "contact-books", "condition_results": []
+        }
+      }
+    },
+    {
+      "request": {
+        "template_index": 2,
+        "sender": "SALARY",
+        "received_at": "2026-12-13T10:01:00+02:00",
+        "message": "SALARY✓ Société Démo sent USD 2500.75 on 2026-12-13T10:00:00+02:00 ref PAY9",
+        "rule_indexes": []
+      },
+      "result": {
+        "status": "matched",
+        "template_id": "salary-credit",
+        "template_version": 2,
+        "extractions": [
+          { "field": "title", "raw": "Société Démo", "normalized": "Société Démo", "span": { "start": 10, "end": 25, "unit": "utf8_byte" } },
+          { "field": "principal", "raw": "USD 2500.75", "normalized": "2500.75 USD", "span": { "start": 31, "end": 42, "unit": "utf8_byte" } },
+          { "field": "event_time", "raw": "2026-12-13T10:00:00+02:00", "normalized": "2026-12-13T08:00:00Z", "span": { "start": 46, "end": 71, "unit": "utf8_byte" } },
+          { "field": "provider_reference", "raw": "PAY9", "normalized": "PAY9", "span": { "start": 76, "end": 80, "unit": "utf8_byte" } }
+        ],
+        "warnings": ["fee_missing"],
+        "proposed_transaction": {
+          "wallet_id": "usd-card", "category_id": "salary", "title": "Société Démo",
+          "amount": "2500.75", "currency": "USD", "income": true, "paid": true,
+          "occurred_at": "2026-12-13T08:00:00Z", "fee": null, "needs_review": false
+        },
+        "matched_reason": {
+          "strategy": "template_default", "category_id": "salary",
+          "needs_review": false, "condition_results": []
+        }
+      }
+    }
+  ],
+  "review_results": [
+    {
+      "status": "review", "template_id": null, "template_version": null,
+      "extractions": [], "warnings": [], "review_reason": "template_tie", "missing_fields": []
+    },
+    {
+      "status": "review", "template_id": "card-purchase", "template_version": 3,
+      "extractions": [], "warnings": [], "review_reason": "missing_required_field",
+      "missing_fields": ["principal", "currency"]
+    },
+    {
+      "status": "review", "template_id": "card-purchase", "template_version": 3,
+      "extractions": [], "warnings": [], "review_reason": "rule_tie", "missing_fields": []
+    }
+  ],
+  "review_actions": [
+    { "action": "approve" },
+    { "action": "correct", "corrections": { "title": "Corrected title", "category_id": "books" } },
+    { "action": "reject", "reason": "not_payment" },
+    { "action": "mark_duplicate", "duplicate_of_receipt_id": "00000000-0000-4000-8000-000000000001" },
+    { "action": "retry_preview", "template_id": "card-purchase", "template_version": 2 }
+  ]
+}

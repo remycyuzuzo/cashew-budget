@@ -1,0 +1,19 @@
+name: cashew-development
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: cashew_dev
+      POSTGRES_DB: cashew_dev
+      POSTGRES_PASSWORD: ${CASHEW_DB_PASSWORD:?Set CASHEW_DB_PASSWORD in this shell}
+    ports:
+      - "127.0.0.1:${CASHEW_DB_PORT:-55432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cashew_dev -d cashew_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  pg_data:

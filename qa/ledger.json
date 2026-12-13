@@ -1,0 +1,53 @@
+{
+  "wallets": [
+    {
+      "id": "0",
+      "currency": "RWF",
+      "expected": 7000
+    },
+    {
+      "id": "savings",
+      "currency": "RWF",
+      "expected": 2000
+    },
+    {
+      "id": "usd",
+      "currency": "USD",
+      "expected": 1250
+    }
+  ],
+  "rows": [
+    {
+      "wallet": "0",
+      "minor": 10000,
+      "paid": true
+    },
+    {
+      "wallet": "0",
+      "minor": -1000,
+      "paid": true
+    },
+    {
+      "wallet": "0",
+      "minor": -2000,
+      "paid": true,
+      "pair": "transfer1"
+    },
+    {
+      "wallet": "savings",
+      "minor": 2000,
+      "paid": true,
+      "pair": "transfer1"
+    },
+    {
+      "wallet": "0",
+      "minor": -500,
+      "paid": false
+    },
+    {
+      "wallet": "usd",
+      "minor": 1250,
+      "paid": true
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "login": {
+    "email": "demo@example.invalid",
+    "password": "fictional-test-passphrase",
+    "rememberMe": true
+  },
+  "identity": {
+    "id": "acct-a",
+    "email": "demo@example.invalid",
+    "timezone": "Africa/Kigali"
+  },
+  "submission": {
+    "delivery_id": "874ecf45-eab7-4310-9fc3-4f67b88d720f",
+    "sender": "MoMo",
+    "received_at": "2026-12-10T17:20:00+02:00",
+    "message": "TxId:TEST00001*S*Your payment of 1,000 RWF to Sample Shop 1234567 was completed at 2026-12-10 17:19:31. Balance: 6,327 RWF. Fee 0 RWF.*EN#"
+  },
+  "receipt": {
+    "receipt_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "conflict": {
+    "error": "delivery_conflict"
+  },
+  "wallet": {
+    "id": "0",
+    "version": "1",
+    "name": "MoMo",
+    "currency": "RWF"
+  },
+  "category": {
+    "id": "uncategorized",
+    "version": "1",
+    "name": "Uncategorized",
+    "income": false
+  },
+  "transaction": {
+    "id": "tx-one",
+    "version": "1",
+    "wallet_id": "0",
+    "category_id": "uncategorized",
+    "title": "Sample Shop 1234567",
+    "amount": "-1000",
+    "currency": "RWF",
+    "income": false,
+    "paid": true,
+    "occurred_at": "2026-12-10T15:19:31Z",
+    "note": "",
+    "source": "sms",
+    "needs_review": true,
+    "fee": "0"
+  },
+  "bootstrap": {
+    "cursor": "3",
+    "wallets": [
+      {
+        "id": "0",
+        "version": "1",
+        "name": "MoMo",
+        "currency": "RWF"
+      }
+    ],
+    "categories": [
+      {
+        "id": "uncategorized",
+        "version": "1",
+        "name": "Uncategorized",
+        "income": false
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx-one",
+        "version": "1",
+        "wallet_id": "0",
+        "category_id": "uncategorized",
+        "title": "Sample Shop 1234567",
+        "amount": "-1000",
+        "currency": "RWF",
+        "income": false,
+        "paid": true,
+        "occurred_at": "2026-12-10T15:19:31Z",
+        "note": "",
+        "source": "sms",
+        "needs_review": true,
+        "fee": "0"
+      }
+    ]
+  },
+  "changes": {
+    "cursor": "4",
+    "has_more": false,
+    "changes": [
+      {
+        "entity": "transaction",
+        "id": "tx-one",
+        "op": "delete",
+        "version": "2"
+      }
+    ]
+  },
+  "replay_conflict": {
+    "delivery_id": "874ecf45-eab7-4310-9fc3-4f67b88d720f",
+    "sender": "MoMo",
+    "received_at": "2026-12-10T17:20:00+02:00",
+    "message": "TxId:TEST00001*S*Your payment of 2,000 RWF to Sample Shop 1234567 was completed at 2026-12-10 17:19:31. Balance: 6,327 RWF. Fee 0 RWF.*EN#"
+  },
+  "invalid": [
+    {
+      "schema": "Transaction",
+      "patch": {
+        "amount": "-1000.01"
+      },
+      "reason": "RWF has no fractional digits"
+    },
+    {
+      "schema": "Transaction",
+      "patch": {
+        "amount": "-1.567",
+        "currency": "USD"
+      },
+      "reason": "Overprecision"
+    },
+    {
+      "schema": "Transaction",
+      "patch": {
+        "currency": "ZZZ"
+      },
+      "reason": "Unknown currency"
+    },
+    {
+      "schema": "Transaction",
+      "patch": {
+        "amount": 1000
+      },
+      "reason": "No floating point JSON money"
+    },
+    {
+      "schema": "Submission",
+      "patch": {
+        "owner_id": "acct-b"
+      },
+      "reason": "Device supplies no account"
+    },
+    {
+      "schema": "Transaction",
+      "patch": {
+        "owner_id": "acct-b"
+      },
+      "reason": "Account comes from session"
+    },
+    {
+      "schema": "Transaction",
+      "patch": {
+        "income": true
+      },
+      "reason": "Sign mismatch"
+    }
+  ]
+}

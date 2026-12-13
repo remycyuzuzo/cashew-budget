@@ -1,0 +1,379 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+import '../../struct/server/client.dart';
+import '../../struct/server/models.dart';
+import '../../struct/server/repository.dart';
+
+class RecordEditor extends StatefulWidget {
+  final RecordKind kind;
+  final ServerRecord? existing;
+  final BudgetSnapshot initial;
+  final HostedRepository repository;
+  final Future<void> Function() onExpired;
+  const RecordEditor(
+      {super.key,
+      required this.kind,
+      required this.existing,
+      required this.initial,
+      required this.repository,
+      required this.onExpired});
+  @override
+  State<RecordEditor> createState() => _RecordEditorState();
+}
+
+class _RecordEditorState extends State<RecordEditor> {
+  final form = GlobalKey<FormState>();
+  final title = TextEditingController(),
+      note = TextEditingController(),
+      amount = TextEditingController();
+  late BudgetSnapshot options;
+  late String? wallet, category, version;
+  String code = 'RWF', date = '', operation = '', signature = '';
+  bool income = false,
+      paid = true,
+      saving = false,
+      uncertain = false,
+      conflict = false;
+  String? error, lastMethod;
+  bool get isEntry => widget.kind == RecordKind.transaction;
+  bool get editing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    options = widget.initial;
+    final r = widget.existing;
+    version = r?.version;
+    wallet = options.wallets.firstOrNull?.id;
+    category = null;
+    date = DateTime.now().toUtc().toIso8601String();
+    if (r is ServerTransaction) {
+      title.text = r.title;
+      note.text = r.note;
+      amount.text = r.amount.decimal.replaceFirst('-', '');
+      income = r.income;
+      paid = r.paid;
+      date = r.timestamp;
+      wallet = r.walletId;
+      category = r.categoryId;
+    } else if (r is ServerWallet) {
+      title.text = r.name;
+      code = r.currency;
+    } else if (r is ServerCategory) {
+      title.text = r.name;
+      income = r.income;
+    }
+    chooseCategory();
+  }
+
+  void chooseCategory() {
+    final choices = options.categories.where((c) => c.income == income);
+    if (!choices.any((c) => c.id == category))
+      category = choices.firstOrNull?.id;
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    note.dispose();
+    amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> setDate() async {
+    final original = DateTime.parse(date).toLocal();
+    final selected = await showDatePicker(
+        context: context,
+        initialDate: original,
+        firstDate: DateTime(original.year < 1900 ? original.year : 1900),
+        lastDate:
+            DateTime(original.year > 2200 ? original.year : 2200, 12, 31));
+    if (selected != null && mounted)
+      setState(() {
+        date = DateTime(selected.year, selected.month, selected.day,
+                original.hour, original.minute, original.second)
+            .toUtc()
+            .toIso8601String();
+      });
+  }
+
+  Json draft() {
+    if (widget.kind == RecordKind.wallet)
+      return {'name': title.text.trim(), 'currency': code};
+    if (widget.kind == RecordKind.category)
+      return {'name': title.text.trim(), 'income': income};
+    return {
+      'wallet_id': wallet,
+      'category_id': category,
+      'currency': options.wallets.firstWhere((w) => w.id == wallet).currency,
+      'amount': (income ? '' : '-') + amount.text.trim(),
+      'title': title.text.trim(),
+      'note': note.text,
+      'occurred_at': date,
+      'income': income,
+      'paid': paid
+    };
+  }
+
+  Future<void> submit(String method) async {
+    if (saving) return;
+    if (method != 'DELETE' && !form.currentState!.validate()) return;
+    if (method == 'DELETE' && !uncertain) {
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: Text('Delete this ${widget.kind.name}?'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Delete')),
+                  ]));
+      if (confirmed != true || !mounted) return;
+    }
+    final record = method == 'DELETE' ? null : draft();
+    final key = jsonEncode([method, version, record]);
+    if (key != signature) {
+      operation = const Uuid().v4();
+      signature = key;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+      lastMethod = method;
+    });
+    try {
+      await widget.repository.write(widget.kind, method, operation,
+          id: widget.existing?.id, version: version, record: record);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiFailure && e.sessionEnded) {
+        await widget.onExpired();
+        return;
+      }
+      setState(() {
+        conflict = e is ApiFailure && e.code == 'version_conflict';
+        uncertain = e is! ApiFailure || e.status == 0 || e.status >= 500;
+        error = uncertain
+            ? 'Delivery is unconfirmed. Retry the same change.'
+            : e is ApiFailure
+                ? e.message
+                : 'Could not save.';
+      });
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> review() async {
+    setState(() => saving = true);
+    try {
+      final latest = await widget.repository.refresh();
+      final rows = <ServerRecord>[
+        ...latest.wallets,
+        ...latest.categories,
+        ...latest.transactions
+      ];
+      final remote = rows
+          .where((r) => r.kind == widget.kind && r.id == widget.existing?.id)
+          .firstOrNull;
+      if (!mounted) return;
+      if (remote == null) {
+        setState(() =>
+            error = 'This item was deleted. Return to the budget and refresh.');
+        return;
+      }
+      final current = remote.toJson();
+      final target = draft();
+      final differences = [
+        for (final k in target.keys)
+          if (current[k] != target[k])
+            '$k\nServer: ${current[k]}\nYour draft: ${target[k]}'
+      ];
+      final accept = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: const Text('Review latest version'),
+                  content: SingleChildScrollView(
+                      child: Text(differences.isEmpty
+                          ? 'Your fields match the latest version.'
+                          : differences.join('\n\n'))),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Keep my draft'))
+                  ]));
+      if (accept == true && mounted)
+        setState(() {
+          options = latest;
+          version = remote.version;
+          conflict = false;
+          error = null;
+          if (!options.wallets.any((w) => w.id == wallet))
+            wallet = options.wallets.firstOrNull?.id;
+          chooseCategory();
+        });
+    } catch (e) {
+      if (mounted) {
+        if (e is ApiFailure && e.sessionEnded) {
+          await widget.onExpired();
+        } else {
+          setState(() => error = 'Could not load the latest version. Retry.');
+        }
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canEdit = !saving && !uncertain;
+    final verb = editing ? 'Edit' : 'Add';
+    return Scaffold(
+        appBar: AppBar(title: Text('$verb ${widget.kind.name}')),
+        body: Center(
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: Form(
+                    key: form,
+                    child:
+                        ListView(padding: const EdgeInsets.all(20), children: [
+                      TextFormField(
+                          controller: title,
+                          enabled: canEdit,
+                          maxLength: 250,
+                          decoration: InputDecoration(
+                              labelText: isEntry ? 'Title' : 'Name'),
+                          validator: (v) => !isEntry && (v ?? '').trim().isEmpty
+                              ? 'Enter a name'
+                              : null),
+                      if (widget.kind == RecordKind.wallet)
+                        DropdownButtonFormField<String>(
+                            value: code,
+                            decoration:
+                                const InputDecoration(labelText: 'Currency'),
+                            items: [
+                              for (final c in currencies)
+                                DropdownMenuItem(value: c, child: Text(c))
+                            ],
+                            onChanged: editing || !canEdit
+                                ? null
+                                : (s) => setState(() => code = s!)),
+                      if (widget.kind != RecordKind.wallet)
+                        SwitchListTile(
+                            title: const Text('Income'),
+                            value: income,
+                            onChanged: !canEdit || (editing && !isEntry)
+                                ? null
+                                : (v) => setState(() {
+                                      income = v;
+                                      chooseCategory();
+                                    })),
+                      if (isEntry) ...[
+                        DropdownButtonFormField<String>(
+                            value: wallet,
+                            decoration:
+                                const InputDecoration(labelText: 'Wallet'),
+                            items: [
+                              for (final w in options.wallets)
+                                DropdownMenuItem(
+                                    value: w.id,
+                                    child: Text('${w.name} (${w.currency})'))
+                            ],
+                            validator: (v) =>
+                                v == null ? 'Choose a wallet' : null,
+                            onChanged: !canEdit
+                                ? null
+                                : (v) => setState(() => wallet = v)),
+                        TextFormField(
+                            controller: amount,
+                            enabled: canEdit,
+                            decoration:
+                                const InputDecoration(labelText: 'Amount'),
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            validator: (v) {
+                              final w = options.wallets
+                                  .where((w) => w.id == wallet)
+                                  .firstOrNull;
+                              if (w == null) return 'Choose a wallet';
+                              try {
+                                if (Money((v ?? '').trim(), w.currency).minor >
+                                    BigInt.zero) return null;
+                              } on FormatException {/* Show currency hint. */}
+                              return 'Enter a positive amount in ${w.currency}';
+                            }),
+                        DropdownButtonFormField<String>(
+                            value: category,
+                            decoration:
+                                const InputDecoration(labelText: 'Category'),
+                            items: [
+                              for (final c in options.categories
+                                  .where((c) => c.income == income))
+                                DropdownMenuItem(
+                                    value: c.id, child: Text(c.name))
+                            ],
+                            validator: (v) => v == null
+                                ? 'Create a matching category first'
+                                : null,
+                            onChanged: !canEdit
+                                ? null
+                                : (v) => setState(() => category = v)),
+                        ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Date'),
+                            trailing: Text(MaterialLocalizations.of(context)
+                                .formatCompactDate(
+                                    DateTime.parse(date).toLocal())),
+                            onTap: canEdit ? setDate : null),
+                        TextFormField(
+                            controller: note,
+                            enabled: canEdit,
+                            maxLength: 500,
+                            decoration:
+                                const InputDecoration(labelText: 'Note')),
+                        SwitchListTile(
+                            title: const Text('Paid'),
+                            value: paid,
+                            onChanged: canEdit
+                                ? (v) => setState(() => paid = v)
+                                : null),
+                      ],
+                      if (error != null)
+                        Text(error!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error)),
+                      if (conflict)
+                        TextButton(
+                            onPressed: saving ? null : review,
+                            child: const Text('Review server changes')),
+                      FilledButton(
+                          onPressed: saving || conflict
+                              ? null
+                              : () => submit(uncertain
+                                  ? lastMethod!
+                                  : editing
+                                      ? 'PATCH'
+                                      : 'POST'),
+                          child: Text(uncertain
+                              ? 'Retry same change'
+                              : saving
+                                  ? 'Saving…'
+                                  : 'Save')),
+                      if (editing && !uncertain)
+                        TextButton(
+                            onPressed: saving || conflict
+                                ? null
+                                : () => submit('DELETE'),
+                            child: const Text('Delete')),
+                    ])))));
+  }
+}
