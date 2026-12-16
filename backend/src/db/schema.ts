@@ -146,7 +146,8 @@ export const objectives = pgTable('objectives', {
     foreignColumns: [wallets.userId, wallets.id, wallets.currency], name: 'objective_own_wallet' }),
   check('objective_version', sql`${t.version} > 0`),
   check('objective_type', sql`${t.type} in ('goal','loan','savings')`),
-  check('objective_amount', sql`${t.targetAmount} > 0 AND abs(${t.targetAmount}) < 1e18 AND
+  // A loan without a fixed total has the target 0.
+  check('objective_amount', sql`(${t.targetAmount} > 0 OR (${t.type} = 'loan' AND ${t.targetAmount} = 0)) AND abs(${t.targetAmount}) < 1e18 AND
     scale(${t.targetAmount}) <= CASE WHEN ${t.currency} = 'RWF' THEN 0 ELSE 2 END`),
 ]);
 

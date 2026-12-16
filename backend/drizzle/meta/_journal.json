@@ -64,6 +64,13 @@
       "when": 1797450756913,
       "tag": "0008_ledger_links_and_staged_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797452569028,
+      "tag": "0009_open_ended_loans",
+      "breakpoints": true
     }
   ]
 }

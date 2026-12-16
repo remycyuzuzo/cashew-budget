@@ -1,0 +1,3 @@
+ALTER TABLE "objectives" DROP CONSTRAINT "objective_amount";--> statement-breakpoint
+ALTER TABLE "objectives" ADD CONSTRAINT "objective_amount" CHECK (("objectives"."target_amount" > 0 OR ("objectives"."type" = 'loan' AND "objectives"."target_amount" = 0)) AND abs("objectives"."target_amount") < 1e18 AND
+    scale("objectives"."target_amount") <= CASE WHEN "objectives"."currency" = 'RWF' THEN 0 ELSE 2 END);
