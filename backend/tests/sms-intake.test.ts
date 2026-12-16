@@ -31,7 +31,8 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       SMS_ENCRYPTION_KEY: randomBytes(32).toString('hex'), SMS_FINGERPRINT_KEY: randomUUID(),
     });
     const devices = createDeviceService(db, randomUUID());
-    const handler = createSmsHandler({ devices, inbox: createInbox(db, cipher) });
+    const dispatched: string[] = [];
+    const handler = createSmsHandler({ devices, inbox: createInbox(db, cipher), dispatch: id => dispatched.push(id) });
     let token = '', deviceId = '';
     const request = (body: unknown, headers: Record<string, string> = {}) =>
       new Request('https://api.example.invalid/api/v1/sms', {
@@ -73,10 +74,11 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
         await run(tx);
         throw new Error('connection lost');
       })) as Database['transaction'];
-      const broken = createSmsHandler({ devices, inbox: createInbox(failing, cipher) });
+      const broken = createSmsHandler({ devices, inbox: createInbox(failing, cipher), dispatch: id => dispatched.push(id) });
       const unavailable = await broken(request(submission));
       assert.deepEqual([unavailable.status, await unavailable.json()], [503, { error: 'unavailable' }]);
       assert.deepEqual([(await receipts()).length, (await jobs()).length], [0, 0]);
+      assert.deepEqual(dispatched, [], 'Nothing is published before a commit');
 
       // Three deliveries whose responses the phone never saw, two of them racing.
       const raced = await Promise.all([handler(request(submission)), handler(request(submission))]);
@@ -92,6 +94,7 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       assert.equal(extra.length, 0);
       assert.deepEqual((await jobs()).map(job => [job.receiptId, job.state]), [[row.id, 'pending']]);
       assert.equal(row.state, 'accepted');
+      assert.deepEqual(dispatched, [row.id, row.id, row.id]);
       assert.equal(cipher.open(owner, row.id, row), submission.message);
       assert.throws(() => cipher.open(owner, randomUUID(), row), 'Ciphertext is bound to its receipt');
       const stored = JSON.stringify(row);

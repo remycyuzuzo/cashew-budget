@@ -2,6 +2,7 @@ import { authService, fail } from '@/auth/service';
 import { database } from '@/db/client';
 import { LedgerError } from '@/ledger/ledger';
 import { changesAfter } from '@/ledger/sync';
+import { reconcile } from '@/payments/runtime';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,7 @@ export async function GET(request: Request) {
     const query = new URL(request.url).searchParams;
     const limit = query.get('limit') ?? '100';
     if (!/^[1-9]\d{0,2}$/.test(limit)) return fail(422, 'invalid_input');
+    await reconcile(owner.id);
     const page = await changesAfter(database(), owner.id, query.get('after') ?? '', Number(limit));
     return Response.json(page, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

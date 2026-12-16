@@ -27,6 +27,10 @@ const smsKeySchema = z.object({
 });
 export type SmsKeys = z.infer<typeof smsKeySchema>;
 
+export function smsConfigured(env: NodeJS.ProcessEnv = process.env) {
+  return smsKeySchema.safeParse(env).success;
+}
+
 // Separate from requireConfig so browser budgeting works before SMS is set up.
 export function requireSmsKeys(env: NodeJS.ProcessEnv = process.env): SmsKeys {
   const parsed = smsKeySchema.safeParse(env);

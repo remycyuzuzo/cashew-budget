@@ -10,7 +10,7 @@ import { parsePayment, type ParseResult } from './parse';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Outcome = 'posted' | 'needs_review' | 'duplicate';
-type Claim = { owner: string; receiptId: string; leaseId: string };
+export type Claim = { owner: string; receiptId: string; leaseId: string; attempts: number };
 const provider = 'momo';
 
 // Parser reasons are internal. The stored code is a contract review_reason.
@@ -46,11 +46,11 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
       }).where(and(eq(pendingJobs.receiptId, receiptId), sql`(
         (${pendingJobs.state} IN ('pending', 'published') AND ${pendingJobs.nextAttemptAt} <= now())
         OR (${pendingJobs.state} = 'leased' AND ${pendingJobs.leaseExpiresAt} <= now()))`,
-      )).returning({ owner: pendingJobs.userId });
+      )).returning({ owner: pendingJobs.userId, attempts: pendingJobs.attempts });
       if (!job) return null;
       await tx.update(smsReceipts).set({ state: 'processing' })
         .where(and(eq(smsReceipts.userId, job.owner), eq(smsReceipts.id, receiptId)));
-      return { owner: job.owner, receiptId, leaseId };
+      return { ...job, receiptId, leaseId };
     });
   }
 
@@ -120,13 +120,6 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
     });
   }
 
-  return {
-    claim,
-    post,
-    async process(receiptId: string) {
-      const claimed = await claim(receiptId);
-      return claimed && post(claimed);
-    },
-  };
+  return { claim, post };
 }
 export type Processor = ReturnType<typeof createProcessor>;

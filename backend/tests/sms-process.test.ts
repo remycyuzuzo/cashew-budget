@@ -12,6 +12,7 @@ import {
 import { listRows, mutate } from '../src/ledger/ledger';
 import { bootstrap } from '../src/ledger/sync';
 import { createInbox, createInboxCipher } from '../src/payments/inbox';
+import { createJobs } from '../src/payments/jobs';
 import { createProcessor } from '../src/payments/process';
 
 const { submission } = JSON.parse(readFileSync('../contracts/examples/payment.json', 'utf8'));
@@ -29,6 +30,7 @@ test('a stored SMS becomes exactly one correctable expense',
     });
     const inbox = createInbox(db, cipher);
     const processor = createProcessor(db, cipher);
+    const { run } = createJobs(db, processor, async () => undefined);
     let device = { owner, device_id: '', source: 'MoMo' };
     const deliver = async (message: string = submission.message) =>
       (await inbox.accept(device, { ...submission, delivery_id: randomUUID(), message })).receipt_id;
@@ -61,11 +63,11 @@ test('a stored SMS becomes exactly one correctable expense',
       assert.deepEqual([await count(transactions), await count(smsImportLinks),
         await count(smsDeduplication), await cursor()], [0, 0, 0, before]);
       assert.equal((await receipt(first)).state, 'processing');
-      assert.equal(await processor.process(first), null, 'A live lease blocks a second processor');
+      assert.equal(await run(first), null, 'A live lease blocks a second processor');
       await db.update(pendingJobs).set({ leaseExpiresAt: new Date(Date.now() - 1000) })
         .where(eq(pendingJobs.receiptId, first));
 
-      const outcomes = await Promise.all(Array.from({ length: 4 }, () => processor.process(first)));
+      const outcomes = await Promise.all(Array.from({ length: 4 }, () => run(first)));
       assert.deepEqual(outcomes.filter(Boolean), ['posted']);
       assert.equal(await processor.post(claimed), null, 'The expired lease can no longer post');
       const [row, ...extra] = await ledger();
@@ -85,22 +87,22 @@ test('a stored SMS becomes exactly one correctable expense',
 
       // The same provider reference under new delivery IDs, processed together.
       const copies = await Promise.all([deliver(), deliver()]);
-      assert.deepEqual(await Promise.all(copies.map(processor.process)), ['duplicate', 'duplicate']);
+      assert.deepEqual(await Promise.all(copies.map(run)), ['duplicate', 'duplicate']);
 
       // A correction and then a deletion both survive further deliveries.
       const { id: groceries } = await mutate(db, owner, 'category', 'POST', undefined,
         { operation_id: randomUUID(), record: { name: 'Groceries', income: false } });
       await mutate(db, owner, 'transaction', 'PATCH', row.id,
         { operation_id: randomUUID(), expected_version: '1', record: { category_id: groceries } });
-      assert.equal(await processor.process(first), null);
-      assert.equal(await processor.process(await deliver()), 'duplicate');
+      assert.equal(await run(first), null);
+      assert.equal(await run(await deliver()), 'duplicate');
       const [corrected] = await ledger();
       assert.ok('amount' in corrected);
       assert.deepEqual([corrected.category_id, corrected.needs_review, corrected.source, corrected.version],
         [groceries, false, 'sms', '2']);
       await mutate(db, owner, 'transaction', 'DELETE', row.id,
         { operation_id: randomUUID(), expected_version: '2' });
-      assert.equal(await processor.process(await deliver()), 'duplicate');
+      assert.equal(await run(await deliver()), 'duplicate');
       assert.equal((await ledger()).length, 0);
 
       // Anything uncertain waits for review without touching totals.
@@ -114,7 +116,7 @@ test('a stored SMS becomes exactly one correctable expense',
         ['Hello, see you tomorrow', 'no_template'],
       ]) {
         const id = await deliver(message);
-        assert.equal(await processor.process(id), 'needs_review', message);
+        assert.equal(await run(id), 'needs_review', message);
         const stored = await receipt(id);
         assert.equal(stored.errorCode, code, message);
         assert.equal(cipher.open(owner, id, stored), message);
@@ -124,7 +126,7 @@ test('a stored SMS becomes exactly one correctable expense',
       // A deleted fallback category is replaced, not revived.
       await mutate(db, owner, 'category', 'DELETE', 'uncategorized',
         { operation_id: randomUUID(), expected_version: '1' });
-      assert.equal(await processor.process(await deliver(variant('Fee 0 RWF', 'Thanks'))), 'posted');
+      assert.equal(await run(await deliver(variant('Fee 0 RWF', 'Thanks'))), 'posted');
       const [fresh] = await ledger();
       assert.ok('amount' in fresh);
       assert.equal(fresh.fee, null);

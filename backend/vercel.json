@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/queues/process-payment/route.ts": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "sms-receipts", "retryAfterSeconds": 60 }
+      ]
+    }
+  },
+  "crons": [{ "path": "/api/cron/recover", "schedule": "0 3 * * *" }]
+}

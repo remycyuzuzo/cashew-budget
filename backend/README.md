@@ -64,6 +64,10 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `GET /api/v1/changes?after=3&limit=100` | Ordered upserts and deletions since the last applied cursor. Apply each page and its cursor together. Repeat while has_more is true. A 410 requires a fresh snapshot. |
 | `GET`, `POST`, `DELETE /api/v1/devices` | List, issue or revoke phone credentials. Issuing requires a sign-in within five minutes and shows the token once. |
 | `POST /api/v1/sms` | Phone only, with a device bearer token. Returns 202 after the encrypted message and its pending job commit. Call the API origin directly; the browser proxy does not route it. |
+| `GET /api/v1/receipts` | Unresolved messages for the signed-in user: state, reason and attempts, never the text. |
+| `GET /api/cron/recover` | Daily recovery and purge. Requires `Authorization: Bearer` with `CRON_SECRET`. |
+
+A stored message is published to the Vercel queue after commit. Without a queue, as in local development, the job stays pending and is processed when the owner next loads `bootstrap` or `changes`. Five failed attempts mark it failed and visible in `receipts`.
 
 Use `wallets`, `categories` or `transactions` for the resource. For example, first create a wallet with `{"name":"MoMo","currency":"RWF"}` and a category with `{"name":"Food","income":false}` as their respective records. Use the returned IDs in the following illustrative transaction body.
 
