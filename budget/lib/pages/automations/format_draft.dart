@@ -223,6 +223,14 @@ class FormatPreview {
   final String status;
   final String? reason, title, amount, currency, fee, occurredAt;
   final List<String> missing, warnings;
+  final String? templateId;
+  final int? templateVersion;
+
+  /// The transaction that the server would save.
+  final Json? proposal;
+
+  /// What each field means after the server cleaned it up.
+  final Map<String, String?> values;
 
   /// Why the server chose the category.
   final Json? decision;
@@ -239,6 +247,13 @@ class FormatPreview {
         fee = json['proposed_transaction']?['fee'],
         occurredAt = json['proposed_transaction']?['occurred_at'],
         decision = json['matched_reason'],
+        templateId = json['template_id'],
+        templateVersion = json['template_version'],
+        proposal = json['proposed_transaction'],
+        values = {
+          for (final Json item in json['extractions'])
+            field<String>(item, 'field'): item['normalized']
+        },
         missing = List.from(json['missing_fields'] ?? []),
         warnings = List.from(field<List>(json, 'warnings')),
         spans = {

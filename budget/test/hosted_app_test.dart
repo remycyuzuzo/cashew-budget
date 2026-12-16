@@ -99,6 +99,11 @@ void main() {
     final automated = fixtures['transaction'] as Json;
     final patches = <Json>[];
     final client = MockClient((r) async {
+      if (RegExp(r'/(templates|rules|contacts)$').hasMatch(r.url.path)) {
+        // Opening a contact form must not save anything by itself.
+        expect(r.method, 'GET');
+        return http.Response('[]', 200);
+      }
       Json body = {'cursor': '3', 'has_more': false, 'changes': []};
       if (r.url.path.endsWith('/me')) body = identity;
       if (r.url.path.endsWith('/bootstrap'))
@@ -168,7 +173,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Food').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    expect(find.text('Save this payment only'), findsOneWidget);
+    await tester.tap(find.text('Save and set up this contact'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add contact'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'momo'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(patches.single['record']['category_id'], 'food');
     expect(patches.single['record']['amount'], '-1000');
@@ -210,8 +220,8 @@ void main() {
       if (r.url.path.endsWith('/me'))
         return ok(
             {'id': account, 'email': account, 'timezone': 'Africa/Kigali'});
-      if (RegExp(r'/(devices|templates|rules|contacts)$').hasMatch(r.url.path))
-        return ok([]);
+      if (RegExp(r'/(devices|templates|rules|contacts|receipts)$')
+          .hasMatch(r.url.path)) return ok([]);
       if (r.url.path.endsWith('/changes'))
         return ok({'cursor': '3', 'has_more': false, 'changes': []});
       if (r.url.path.endsWith('/bootstrap'))
@@ -265,6 +275,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, contains('GET /api/v1/rules'));
     await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    // A phone has no room for every icon, so they share one menu.
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('SMS automation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Category rules'), findsOneWidget);
+    await tester.tap(find.text('Review inbox'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('GET /api/v1/receipts'));
+    expect(find.text('Payments without a category'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    tester.view.reset();
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh budget'));
     await tester.pumpAndSettle();

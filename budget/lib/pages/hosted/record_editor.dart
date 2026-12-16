@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../../struct/server/client.dart';
 import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
+import '../automations/follow_up.dart';
 
 class RecordEditor extends StatefulWidget {
   final RecordKind kind;
@@ -36,8 +37,17 @@ class _RecordEditorState extends State<RecordEditor> {
       uncertain = false,
       conflict = false;
   String? error, lastMethod;
+  FollowUp followUp = FollowUp.none;
   bool get isEntry => widget.kind == RecordKind.transaction;
   bool get editing => widget.existing != null;
+
+  /// A new category on an SMS payment may also suit later payments.
+  bool get canTeach {
+    final entry = widget.existing;
+    return entry is ServerTransaction &&
+        entry.source == 'sms' &&
+        entry.categoryId != category;
+  }
 
   @override
   void initState() {
@@ -180,6 +190,7 @@ class _RecordEditorState extends State<RecordEditor> {
     try {
       await widget.repository.write(widget.kind, method, operation,
           id: widget.existing?.id, version: version, record: record);
+      if (method != 'DELETE') await teach();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
@@ -199,6 +210,30 @@ class _RecordEditorState extends State<RecordEditor> {
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  // The payment is already saved. This only opens a form for later ones.
+  Future<void> teach() async {
+    final entry = widget.existing;
+    if (!mounted || entry is! ServerTransaction) return;
+    final code = options.wallets.firstWhere((w) => w.id == wallet).currency;
+    final fee = entry.fee;
+    await openFollowUp(
+        context,
+        followUp,
+        LearnedPayment(
+            title: entry.title,
+            walletId: wallet!,
+            categoryId: category!,
+            income: income,
+            amount: Money(amount.text.trim(), code),
+            fee: fee?.currency == code ? fee : null,
+            templateLabel: widget.initial.imports[entry.id]?.template),
+        api: widget.repository.api,
+        identity: widget.repository.identity,
+        wallets: options.wallets,
+        categories: options.categories,
+        onExpired: widget.onExpired);
   }
 
   Future<void> review() async {
@@ -395,19 +430,31 @@ class _RecordEditorState extends State<RecordEditor> {
                         TextButton(
                             onPressed: saving ? null : review,
                             child: const Text('Review server changes')),
-                      FilledButton(
-                          onPressed: saving || conflict
-                              ? null
-                              : () => submit(uncertain
-                                  ? lastMethod!
-                                  : editing
-                                      ? 'PATCH'
-                                      : 'POST'),
-                          child: Text(uncertain
-                              ? 'Retry same change'
-                              : saving
-                                  ? 'Saving…'
-                                  : 'Save')),
+                      if (canTeach && !uncertain)
+                        SaveChoices(
+                            onSave: saving || conflict
+                                ? null
+                                : (choice) {
+                                    followUp = choice;
+                                    submit('PATCH');
+                                  })
+                      else
+                        FilledButton(
+                            onPressed: saving || conflict
+                                ? null
+                                : () {
+                                    if (uncertain) {
+                                      submit(lastMethod!);
+                                      return;
+                                    }
+                                    followUp = FollowUp.none;
+                                    submit(editing ? 'PATCH' : 'POST');
+                                  },
+                            child: Text(uncertain
+                                ? 'Retry same change'
+                                : saving
+                                    ? 'Saving…'
+                                    : 'Save')),
                       if (editing && !uncertain)
                         TextButton(
                             onPressed: saving || conflict

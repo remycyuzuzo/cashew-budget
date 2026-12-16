@@ -3,6 +3,7 @@ import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/devices_page.dart';
 import '../automations/formats_page.dart';
+import '../automations/inbox_page.dart';
 import '../automations/rules_page.dart';
 import 'record_editor.dart';
 
@@ -34,6 +35,13 @@ class HostedBudget extends StatelessWidget {
             repository: repository,
             onExpired: onExpired)));
     if (saved == true && context.mounted) await onSaved();
+  }
+
+  Future<void> openInbox(BuildContext context) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => InboxPage(
+            repository: repository, initial: data!, onExpired: onExpired)));
+    if (context.mounted) await onSaved();
   }
 
   Future<void> openDevices(BuildContext context) =>
@@ -81,6 +89,13 @@ class HostedBudget extends StatelessWidget {
         budget.wallets.isNotEmpty &&
         budget.categories.isNotEmpty &&
         !quitting;
+    final ready = budget != null && !quitting;
+    final pages = <(String, IconData, VoidCallback)>[
+      ('Review inbox', Icons.inbox_outlined, () => openInbox(context)),
+      ('SMS devices', Icons.phone_iphone, () => openDevices(context)),
+      ('Message formats', Icons.sms_outlined, () => openFormats(context)),
+      ('Category rules', Icons.rule, () => openRules(context)),
+    ];
     final theme = Theme.of(context);
     return Scaffold(
         appBar: AppBar(title: const Text('Budget'), actions: [
@@ -88,23 +103,22 @@ class HostedBudget extends StatelessWidget {
               tooltip: 'Refresh budget',
               icon: const Icon(Icons.refresh),
               onPressed: busy || quitting ? null : onRefresh),
-          IconButton(
-              tooltip: 'SMS devices',
-              icon: const Icon(Icons.phone_iphone),
-              onPressed: budget == null || quitting
-                  ? null
-                  : () => openDevices(context)),
-          IconButton(
-              tooltip: 'Message formats',
-              icon: const Icon(Icons.sms_outlined),
-              onPressed: budget == null || quitting
-                  ? null
-                  : () => openFormats(context)),
-          IconButton(
-              tooltip: 'Category rules',
-              icon: const Icon(Icons.rule),
-              onPressed:
-                  budget == null || quitting ? null : () => openRules(context)),
+          if (MediaQuery.sizeOf(context).width < 600)
+            PopupMenuButton<VoidCallback>(
+                tooltip: 'SMS automation',
+                icon: const Icon(Icons.sms_outlined),
+                enabled: ready,
+                onSelected: (open) => open(),
+                itemBuilder: (_) => [
+                      for (final (label, _, open) in pages)
+                        PopupMenuItem(value: open, child: Text(label))
+                    ])
+          else
+            for (final (label, icon, open) in pages)
+              IconButton(
+                  tooltip: label,
+                  icon: Icon(icon),
+                  onPressed: ready ? open : null),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),

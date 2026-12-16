@@ -8,6 +8,13 @@ String saveFailure(Object e) =>
         : 'The result is unconfirmed. Go back and check the list before '
             'saving again.';
 
+String localMoment(BuildContext context, String time) {
+  final local = DateTime.parse(time).toLocal();
+  final dates = MaterialLocalizations.of(context);
+  return '${dates.formatCompactDate(local)} '
+      '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+}
+
 Future<bool> confirm(BuildContext context,
         {required String title,
         required String action,
