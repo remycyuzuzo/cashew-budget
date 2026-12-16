@@ -94,6 +94,8 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       assert.equal(extra.length, 0);
       assert.deepEqual((await jobs()).map(job => [job.receiptId, job.state]), [[row.id, 'pending']]);
       assert.equal(row.state, 'accepted');
+      assert.deepEqual((await devices.list(owner)).map(device => device.last_receipt),
+        [{ state: 'accepted', received_at: row.createdAt.toISOString() }]);
       assert.deepEqual(dispatched, [row.id, row.id, row.id]);
       assert.equal(cipher.open(owner, row.id, row), submission.message);
       assert.throws(() => cipher.open(owner, randomUUID(), row), 'Ciphertext is bound to its receipt');

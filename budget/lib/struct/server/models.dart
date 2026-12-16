@@ -228,3 +228,36 @@ class ChangePage {
             .map(BudgetChange.fromJson)
             .toList();
 }
+
+// A phone credential. The token itself is never part of this record.
+class SmsDevice {
+  final String id, name, source, walletId, status;
+  final DateTime expiresAt;
+  final String? lastReceiptState;
+  final DateTime? lastReceiptAt;
+  SmsDevice._(this.id, this.name, this.source, this.walletId, this.status,
+      this.expiresAt, this.lastReceiptState, this.lastReceiptAt);
+  factory SmsDevice.fromJson(Json json) {
+    final last = field<Json?>(json, 'last_receipt');
+    return SmsDevice._(
+        _id(json, 'id'),
+        field<String>(json, 'name'),
+        field<String>(json, 'source'),
+        _id(json, 'wallet_id'),
+        field<String>(json, 'status'),
+        DateTime.parse(field<String>(json, 'expires_at')),
+        last == null ? null : field<String>(last, 'state'),
+        last == null
+            ? null
+            : DateTime.parse(field<String>(last, 'received_at')));
+  }
+  bool get active => status == 'active';
+}
+
+// Returned once by the server. Show the token, then drop this object.
+class IssuedDevice {
+  final String token, submitUrl;
+  IssuedDevice.fromJson(Json json)
+      : token = field<String>(json, 'token'),
+        submitUrl = field<String>(json, 'submit_url');
+}

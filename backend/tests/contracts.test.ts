@@ -26,6 +26,7 @@ test('fictional request, receipt, error and account-scoped sync examples', () =>
   for (const [key, schema] of Object.entries({
     login: 'Login', identity: 'Identity', submission: 'Submission', receipt: 'Receipt',
     replay_conflict: 'Submission', conflict: 'Failure', bootstrap: 'Bootstrap', changes: 'Changes',
+    issued_device: 'IssuedDevice', unresolved_receipt: 'UnresolvedReceipt',
   })) {
     const validate = compiled[schema];
     assert.ok(validate(samples[key]), key + ': ' + ajv.errorsText(validate.errors));

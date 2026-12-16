@@ -18,6 +18,30 @@
   "receipt": {
     "receipt_id": "00000000-0000-4000-8000-000000000001"
   },
+  "issued_device": {
+    "device": {
+      "id": "00000000-0000-4000-8000-0000000000d1",
+      "name": "Fictional iPhone",
+      "scope": "sms:submit",
+      "source": "MoMo",
+      "wallet_id": "0",
+      "expires_at": "2027-03-10T15:00:00.000Z",
+      "revoked_at": null,
+      "last_used_at": null,
+      "status": "active",
+      "last_receipt": null
+    },
+    "token": "csh_sms_FICTIONALFICTIONALFICTIONALFICTIONALFICTION",
+    "submit_url": "https://api.example.invalid/api/v1/sms"
+  },
+  "unresolved_receipt": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "device_id": "00000000-0000-4000-8000-0000000000d1",
+    "state": "needs_review",
+    "reason": "no_template",
+    "received_at": "2026-12-10T15:20:00.000Z",
+    "attempts": 1
+  },
   "conflict": {
     "error": "delivery_conflict"
   },

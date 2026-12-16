@@ -31,7 +31,11 @@ export function createDeviceHandler(dependencies: DeviceRouteDependencies) {
         }
         if (Number(request.headers.get('content-length')) > 4096) return fail(413, 'too_large');
         const body = await request.json().catch(() => null);
-        return Response.json(await dependencies.devices.issue(owner.id, body), { status: 201, headers });
+        // The browser reaches this API through a proxy, so only the API itself
+        // knows the address the phone must post to.
+        const submitUrl = new URL('/api/v1/sms', request.url).href;
+        return Response.json({ ...await dependencies.devices.issue(owner.id, body), submit_url: submitUrl },
+          { status: 201, headers });
       }
       if (id.length !== 1) return fail(404, 'not_found');
       return Response.json(await dependencies.devices.revoke(owner.id, id[0]), { headers });

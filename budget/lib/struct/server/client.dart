@@ -37,6 +37,13 @@ class BudgetApi {
 
   Future<Json> _request(String method, String path,
       {Json? body, String? owner}) async {
+    final json = await _send(method, path, body: body, owner: owner);
+    if (json is! Json) throw const FormatException('Expected API JSON');
+    return json;
+  }
+
+  Future<dynamic> _send(String method, String path,
+      {Json? body, String? owner}) async {
     final request = http.Request(method, origin.resolve(path))
       ..headers['Accept'] = 'application/json';
     if (owner != null) request.headers['X-Cashew-Account'] = owner;
@@ -66,7 +73,6 @@ class BudgetApi {
       throw ApiFailure(
           response.statusCode, code is String ? code : 'unavailable');
     }
-    if (json is! Json) throw const FormatException('Expected API JSON');
     return json;
   }
 
@@ -107,5 +113,19 @@ class BudgetApi {
       if (version != null) 'expected_version': version,
       if (record != null) 'record': record,
     }));
+  }
+
+  Future<List<SmsDevice>> devices(String owner) async {
+    final rows = await _send('GET', '/api/v1/devices', owner: owner);
+    if (rows is! List) throw const FormatException('Expected API JSON');
+    return rows.cast<Json>().map(SmsDevice.fromJson).toList();
+  }
+
+  Future<IssuedDevice> issueDevice(String owner, Json draft) async =>
+      IssuedDevice.fromJson(
+          await _request('POST', '/api/v1/devices', owner: owner, body: draft));
+  Future<void> revokeDevice(String owner, String id) async {
+    await _request('DELETE', '/api/v1/devices/${Uri.encodeComponent(id)}',
+        owner: owner);
   }
 }

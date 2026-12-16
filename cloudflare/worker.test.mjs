@@ -36,3 +36,12 @@ test('requires trusted origin, rejects redirects and passes through unauthentica
   assert.equal((await handle(get,env,()=>Response.json({error:'unauthorized'},{status:401}))).status,401);
   assert.equal((await handle(get,{...env,API_ORIGIN:'http://external.invalid'})).status,503);
 });
+test('routes phone management but not phone intake through the browser origin',async () => {
+  const call = (method,path)=>handle(new Request(origin+path,{method,headers:{Origin:origin}}),env,()=>Response.json([]));
+  const id = '00000000-0000-4000-8000-000000000001';
+  for(const [method,path] of [['GET','/api/v1/devices'],['POST','/api/v1/devices'],['DELETE','/api/v1/devices/'+id],['GET','/api/v1/receipts']]) {
+    assert.equal((await call(method,path)).status,200,path);
+  }
+  assert.equal((await call('GET','/api/v1/devices/'+id)).status,405);
+  assert.equal((await call('POST','/api/v1/sms')).status,404);
+});

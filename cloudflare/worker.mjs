@@ -3,6 +3,9 @@ const routes = [
   [/^\/api\/v1\/(me|bootstrap|changes)$/, ['GET']],
   [/^\/api\/v1\/(wallets|categories|transactions)$/, ['GET','POST']],
   [/^\/api\/v1\/(wallets|categories|transactions)\/[A-Za-z0-9_-]{1,128}$/, ['GET','PATCH','DELETE']],
+  [/^\/api\/v1\/devices$/, ['GET','POST']],
+  [/^\/api\/v1\/devices\/[0-9a-f-]{36}$/, ['DELETE']],
+  [/^\/api\/v1\/receipts$/, ['GET']],
 ];
 
 function failure(status, error) {

@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client';
-import { smsDevices, wallets } from '../db/schema';
+import { smsDevices, smsReceipts, wallets } from '../db/schema';
 
 const tokenPattern = /^csh_sms_[A-Za-z0-9_-]{43}$/;
 export const deviceId = z.uuid();
@@ -18,7 +18,8 @@ export class DeviceError extends Error {
 }
 
 type DeviceRow = typeof smsDevices.$inferSelect;
-function dto(row: DeviceRow, now: Date) {
+type LastReceipt = { state: string; received_at: string };
+function dto(row: DeviceRow, now: Date, lastReceipt: LastReceipt | null = null) {
   return {
     id: row.id,
     name: row.name,
@@ -29,6 +30,7 @@ function dto(row: DeviceRow, now: Date) {
     revoked_at: row.revokedAt?.toISOString() ?? null,
     last_used_at: row.lastUsedAt?.toISOString() ?? null,
     status: row.revokedAt ? 'revoked' : row.expiresAt <= now ? 'expired' : 'active',
+    last_receipt: lastReceipt,
   };
 }
 
@@ -62,10 +64,16 @@ export function createDeviceService(
 
   async function list(owner: string) {
     const now = clock();
+    const latest = await db.selectDistinctOn([smsReceipts.deviceId], {
+      deviceId: smsReceipts.deviceId, state: smsReceipts.state, createdAt: smsReceipts.createdAt,
+    }).from(smsReceipts).where(eq(smsReceipts.userId, owner))
+      .orderBy(smsReceipts.deviceId, desc(smsReceipts.createdAt));
+    const receipts = new Map(latest.map(row =>
+      [row.deviceId, { state: row.state, received_at: row.createdAt.toISOString() }]));
     return (await db.select().from(smsDevices)
       .where(eq(smsDevices.userId, owner))
       .orderBy(asc(smsDevices.createdAt), asc(smsDevices.id)))
-      .map(row => dto(row, now));
+      .map(row => dto(row, now, receipts.get(row.id)));
   }
 
   async function revoke(owner: string, id: string) {
