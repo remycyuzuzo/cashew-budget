@@ -123,13 +123,19 @@ class _RulesPageState extends State<RulesPage> {
         }));
   }
 
-  Widget menu(String name, VoidCallback onEdit, VoidCallback onDelete) =>
+  Widget menu(String name, VoidCallback onEdit, VoidCallback onDelete,
+          {VoidCallback? onUp, VoidCallback? onDown}) =>
       PopupMenuButton<VoidCallback>(
           tooltip: 'Options for $name',
           enabled: !busy,
           onSelected: (action) => action(),
           itemBuilder: (_) => [
                 PopupMenuItem(value: onEdit, child: const Text('Edit')),
+                // Dragging needs a pointer, so the keyboard gets these.
+                if (onUp != null)
+                  PopupMenuItem(value: onUp, child: const Text('Move up')),
+                if (onDown != null)
+                  PopupMenuItem(value: onDown, child: const Text('Move down')),
                 PopupMenuItem(value: onDelete, child: const Text('Delete')),
               ]);
 
@@ -166,14 +172,22 @@ class _RulesPageState extends State<RulesPage> {
                               color: Theme.of(context).colorScheme.tertiary)),
                   ])),
               Column(children: [
-                Switch(
-                    value: rule.enabled,
-                    onChanged: busy
-                        ? null
-                        : (on) => run(() => send('PATCH', 'rules/${rule.id}',
-                            (rule.copy()..enabled = on).toJson()))),
+                Tooltip(
+                    message: 'Use ${rule.name}',
+                    child: Switch(
+                        value: rule.enabled,
+                        onChanged: busy
+                            ? null
+                            : (on) => run(() => send(
+                                'PATCH',
+                                'rules/${rule.id}',
+                                (rule.copy()..enabled = on).toJson())))),
                 menu(rule.name, () => editRule(rule),
-                    () => remove('rules/${rule.id}', rule.name, rule.version)),
+                    () => remove('rules/${rule.id}', rule.name, rule.version),
+                    onUp: index == 0 ? null : () => move(index, index - 1),
+                    onDown: index == rules!.length - 1
+                        ? null
+                        : () => move(index, index + 2)),
               ]),
             ])));
   }
@@ -232,11 +246,7 @@ class _RulesPageState extends State<RulesPage> {
                               'Otherwise the first rule that fits is used.'),
                           const SizedBox(height: 12),
                           if (busy) const LinearProgressIndicator(),
-                          if (error != null)
-                            Text(error!,
-                                style: TextStyle(
-                                    color:
-                                        Theme.of(context).colorScheme.error)),
+                          if (error != null) ErrorNote(error!),
                           if (rows != null) ...[
                             Text('Contacts', style: titles),
                             if (contactRows.isEmpty)

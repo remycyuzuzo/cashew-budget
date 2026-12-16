@@ -68,7 +68,7 @@ class _ContactEditorState extends State<ContactEditor> {
           options: {
             null: 'Let rules decide',
             for (final c in widget.categories)
-              if (c.income == income) c.id: c.name
+              if (c.income == income && !c.isReserved) c.id: c.name
           },
           onChanged: saving ? null : (v) => change(() => onChanged(v)));
 
@@ -173,12 +173,7 @@ class _ContactEditorState extends State<ContactEditor> {
                                               .add(ContactAlias())),
                                       icon: const Icon(Icons.add),
                                       label: const Text('Add identifier'))),
-                              if (error != null)
-                                Text(error!,
-                                    style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)),
+                              if (error != null) ErrorNote(error!),
                               const SizedBox(height: 12),
                               FilledButton(
                                   onPressed: saving ? null : save,

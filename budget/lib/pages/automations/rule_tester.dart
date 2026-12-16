@@ -187,11 +187,9 @@ class _RuleTesterState extends State<RuleTester> {
                             schedule();
                           })),
                   const SizedBox(height: 8),
-                  if (result != null) Text(explain(result!)),
-                  if (error != null)
-                    Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
+                  if (result != null)
+                    Semantics(liveRegion: true, child: Text(explain(result!))),
+                  if (error != null) ErrorNote(error!),
                 ])));
   }
 }

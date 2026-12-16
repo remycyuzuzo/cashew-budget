@@ -9,6 +9,7 @@ import 'package:budget/struct/server/models.dart';
 import 'package:budget/struct/server/repository.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -99,7 +100,8 @@ void main() {
     final automated = fixtures['transaction'] as Json;
     final patches = <Json>[];
     final client = MockClient((r) async {
-      if (RegExp(r'/(templates|rules|contacts)$').hasMatch(r.url.path)) {
+      if (RegExp(r'/(templates|rules|contacts|receipts)$')
+          .hasMatch(r.url.path)) {
         // Opening a contact form must not save anything by itself.
         expect(r.method, 'GET');
         return http.Response('[]', 200);
@@ -111,7 +113,13 @@ void main() {
           ...fixtures['bootstrap'] as Json,
           'categories': [
             ...fixtures['bootstrap']['categories'],
-            {'id': 'food', 'version': '1', 'name': 'Food', 'income': false}
+            {'id': 'food', 'version': '1', 'name': 'Food', 'income': false},
+            {
+              'id': '0',
+              'version': '1',
+              'name': 'Balance Correction',
+              'income': false
+            }
           ],
           'transactions': [
             automated,
@@ -122,6 +130,16 @@ void main() {
               'amount': '-500',
               'source': 'manual',
               'needs_review': false,
+              'fee': null
+            },
+            {
+              ...automated,
+              'id': 'correction',
+              'title': 'Corrected balance',
+              'category_id': '0',
+              'source': 'manual',
+              'needs_review': false,
+              'paid': false,
               'fee': null
             }
           ]
@@ -171,6 +189,7 @@ void main() {
     expect(find.textContaining('No rule matched'), findsOneWidget);
     await tester.tap(find.text('Uncategorized'));
     await tester.pumpAndSettle();
+    expect(find.text('Balance Correction'), findsNothing);
     await tester.tap(find.text('Food').last);
     await tester.pumpAndSettle();
     expect(find.text('Save this payment only'), findsOneWidget);
@@ -190,6 +209,10 @@ void main() {
     expect(find.textContaining('Food · '), findsOneWidget);
     expect(find.textContaining('Automated · SMS'), findsOneWidget);
     expect(find.textContaining('Needs review ·'), findsNothing);
+    // Only an entry that already uses the reserved category shows it.
+    await tester.tap(find.text('Corrected balance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Balance Correction'), findsOneWidget);
   });
   testWidgets(
       'cold start, offline retry, login, expiry, different account and logout',
@@ -220,8 +243,14 @@ void main() {
       if (r.url.path.endsWith('/me'))
         return ok(
             {'id': account, 'email': account, 'timezone': 'Africa/Kigali'});
-      if (RegExp(r'/(devices|templates|rules|contacts|receipts)$')
-          .hasMatch(r.url.path)) return ok([]);
+      if (r.url.path.endsWith('/receipts'))
+        return ok([
+          // Only the first can be settled. The second is still processing.
+          fixtures['unresolved_receipt'],
+          {...fixtures['unresolved_receipt'], 'state': 'processing'}
+        ]);
+      if (RegExp(r'/(devices|templates|rules|contacts)$').hasMatch(r.url.path))
+        return ok([]);
       if (r.url.path.endsWith('/changes'))
         return ok({'cursor': '3', 'has_more': false, 'changes': []});
       if (r.url.path.endsWith('/bootstrap'))
@@ -259,6 +288,28 @@ void main() {
     await login('a@example.invalid');
     expect(find.text('Sample Shop 1234567'), findsOneWidget);
     expect(find.text('−1,000 RWF'), findsWidgets);
+    // One message and one payment without a category wait for review.
+    expect(find.byTooltip('Review inbox (2)'), findsOneWidget);
+    for (final label in ['SMS devices', 'Message formats', 'Category rules'])
+      expect(find.byTooltip(label), findsOneWidget);
+    // The keyboard reaches and opens the inbox.
+    bool focused() {
+      final at = FocusManager.instance.primaryFocus?.context;
+      return at?.findAncestorWidgetOfExactType<IconButton>()?.tooltip ==
+          'Review inbox (2)';
+    }
+
+    for (var step = 0; step < 10 && !focused(); step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(focused(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Not saved: it needs your review'), findsOneWidget);
+    expect(find.text('Waiting to be processed'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('SMS devices'));
     await tester.pumpAndSettle();
     expect(calls.last, 'GET /api/v1/devices');
@@ -281,10 +332,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('SMS automation'));
+    await tester.tap(find.byTooltip('SMS automation, 2 to review'));
     await tester.pumpAndSettle();
     expect(find.text('Category rules'), findsOneWidget);
-    await tester.tap(find.text('Review inbox'));
+    await tester.tap(find.text('Review inbox (2)'));
     await tester.pumpAndSettle();
     expect(calls, contains('GET /api/v1/receipts'));
     expect(find.text('Payments without a category'), findsOneWidget);
@@ -294,7 +345,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh budget'));
     await tester.pumpAndSettle();
-    expect(calls.last, 'GET /api/v1/changes');
+    expect(calls.reversed.take(2), contains('GET /api/v1/changes'));
     account = 'b@example.invalid';
     await tester.tap(find.byTooltip('Refresh budget'));
     await tester.pumpAndSettle();

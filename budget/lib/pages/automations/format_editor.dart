@@ -73,7 +73,7 @@ class _FormatEditorState extends State<FormatEditor> {
   }
 
   Iterable<ServerCategory> get categories =>
-      widget.categories.where((c) => c.income == draft.income);
+      widget.categories.where((c) => c.income == draft.income && !c.isReserved);
   String? defaultCategory() =>
       (categories.where((c) => c.name == 'Uncategorized').firstOrNull ??
               categories.firstOrNull)
@@ -509,7 +509,6 @@ class _FormatEditorState extends State<FormatEditor> {
   @override
   Widget build(BuildContext context) {
     final titles = Theme.of(context).textTheme.titleMedium;
-    final alert = TextStyle(color: Theme.of(context).colorScheme.error);
     final failing =
         draft.examples.where((e) => previews[e]?.passes(e) == false).length;
     return PopScope(
@@ -555,7 +554,7 @@ class _FormatEditorState extends State<FormatEditor> {
                                           label: const Text('Add example'))),
                                   if (checking) const LinearProgressIndicator(),
                                   if (previewError != null)
-                                    Text(previewError!, style: alert),
+                                    ErrorNote(previewError!),
                                   const SizedBox(height: 16),
                                   Text('Learned details', style: titles),
                                   if (draft.fields.isEmpty)
@@ -568,11 +567,10 @@ class _FormatEditorState extends State<FormatEditor> {
                                   phrases('Ignore a message that contains',
                                       draft.excludedPhrases),
                                   if (failing > 0)
-                                    Text(
+                                    ErrorNote(
                                         '${failing == 1 ? '1 example fails' : '$failing examples fail'}. '
-                                        'You can save a draft, but not publish it.',
-                                        style: alert),
-                                  if (error != null) Text(error!, style: alert),
+                                        'You can save a draft, but not publish it.'),
+                                  if (error != null) ErrorNote(error!),
                                   const SizedBox(height: 12),
                                   FilledButton(
                                       onPressed:

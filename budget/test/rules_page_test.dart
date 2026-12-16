@@ -298,7 +298,7 @@ void main() {
         findsOneWidget);
 
     // A rule that is turned off never wins.
-    await press(find.byType(Switch).first);
+    await press(find.byTooltip('Use Market'));
     expect(find.text('Turned off'), findsOneWidget);
     expect(find.textContaining('→ Dining\nThe rule “Lunch” fits:'),
         findsOneWidget);
@@ -322,6 +322,11 @@ void main() {
     expect([for (final rule in rules) rule['name']], ['Lunch', 'Market']);
     expect(find.textContaining('The rule “Lunch” fits:'), findsOneWidget);
     expect(find.text('“Lunch” wins when both fit.'), findsOneWidget);
+    // The menu does the same without a pointer.
+    await option('Lunch', 'Move down');
+    expect([for (final rule in rules) rule['name']], ['Market', 'Lunch']);
+    await option('Lunch', 'Move up');
+    expect([for (final rule in rules) rule['name']], ['Lunch', 'Market']);
 
     // An unsaved edit changes the test result, but not the saved rule.
     await option('Lunch', 'Edit');

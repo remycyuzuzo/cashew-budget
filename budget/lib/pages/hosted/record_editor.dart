@@ -109,8 +109,11 @@ class _RecordEditorState extends State<RecordEditor> {
     ].join('\n');
   }
 
+  // An existing correction or transfer keeps its reserved category.
+  Iterable<ServerCategory> get choices => options.categories
+      .where((c) => c.income == income && (!c.isReserved || c.id == category));
+
   void chooseCategory() {
-    final choices = options.categories.where((c) => c.income == income);
     if (!choices.any((c) => c.id == category))
       category = choices.firstOrNull?.id;
   }
@@ -391,8 +394,7 @@ class _RecordEditorState extends State<RecordEditor> {
                             decoration:
                                 const InputDecoration(labelText: 'Category'),
                             items: [
-                              for (final c in options.categories
-                                  .where((c) => c.income == income))
+                              for (final c in choices)
                                 DropdownMenuItem(
                                     value: c.id, child: Text(c.name))
                             ],

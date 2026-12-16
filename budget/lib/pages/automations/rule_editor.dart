@@ -52,7 +52,7 @@ class _RuleEditorState extends State<RuleEditor> {
       ];
   Map<String, String> get categories => {
         for (final c in names.categories)
-          if (c.income == rule.income) c.id: c.name
+          if (c.income == rule.income && !c.isReserved) c.id: c.name
       };
 
   void change(VoidCallback action) => setState(() {
@@ -300,12 +300,7 @@ class _RuleEditorState extends State<RuleEditor> {
                                 const Text(
                                     'Complete the rule to test it with a message.'),
                               const SizedBox(height: 12),
-                              if (error != null)
-                                Text(error!,
-                                    style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)),
+                              if (error != null) ErrorNote(error!),
                               FilledButton(
                                   onPressed: saving ? null : save,
                                   child:

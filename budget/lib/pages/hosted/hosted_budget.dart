@@ -3,6 +3,7 @@ import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/devices_page.dart';
 import '../automations/formats_page.dart';
+import '../automations/inbox_count.dart';
 import '../automations/inbox_page.dart';
 import '../automations/rules_page.dart';
 import 'record_editor.dart';
@@ -70,6 +71,41 @@ class HostedBudget extends StatelessWidget {
               categories: data!.categories,
               onExpired: onExpired)));
 
+  // Separate icons when there is room, and one menu on a phone.
+  Widget automation(BuildContext context, int count, {required bool ready}) {
+    final inbox = count == 0 ? 'Review inbox' : 'Review inbox ($count)';
+    final pages = <(String, IconData, VoidCallback)>[
+      (inbox, Icons.inbox_outlined, () => openInbox(context)),
+      ('SMS devices', Icons.phone_iphone, () => openDevices(context)),
+      ('Message formats', Icons.sms_outlined, () => openFormats(context)),
+      ('Category rules', Icons.rule, () => openRules(context)),
+    ];
+    // The tooltip says the number, so a screen reader skips the badge.
+    Widget badge(IconData icon) => Badge(
+        isLabelVisible: count > 0,
+        label: ExcludeSemantics(child: Text('$count')),
+        child: Icon(icon));
+    if (MediaQuery.sizeOf(context).width < 600)
+      return PopupMenuButton<VoidCallback>(
+          tooltip: count == 0
+              ? 'SMS automation'
+              : 'SMS automation, $count to review',
+          icon: badge(Icons.sms_outlined),
+          enabled: ready,
+          onSelected: (open) => open(),
+          itemBuilder: (_) => [
+                for (final (label, _, open) in pages)
+                  PopupMenuItem(value: open, child: Text(label))
+              ]);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final (label, icon, open) in pages)
+        IconButton(
+            tooltip: label,
+            icon: label == inbox ? badge(icon) : Icon(icon),
+            onPressed: ready ? open : null)
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final budget = data;
@@ -87,15 +123,8 @@ class HostedBudget extends StatelessWidget {
     };
     final canAdd = budget != null &&
         budget.wallets.isNotEmpty &&
-        budget.categories.isNotEmpty &&
+        budget.categories.any((c) => !c.isReserved) &&
         !quitting;
-    final ready = budget != null && !quitting;
-    final pages = <(String, IconData, VoidCallback)>[
-      ('Review inbox', Icons.inbox_outlined, () => openInbox(context)),
-      ('SMS devices', Icons.phone_iphone, () => openDevices(context)),
-      ('Message formats', Icons.sms_outlined, () => openFormats(context)),
-      ('Category rules', Icons.rule, () => openRules(context)),
-    ];
     final theme = Theme.of(context);
     return Scaffold(
         appBar: AppBar(title: const Text('Budget'), actions: [
@@ -103,22 +132,11 @@ class HostedBudget extends StatelessWidget {
               tooltip: 'Refresh budget',
               icon: const Icon(Icons.refresh),
               onPressed: busy || quitting ? null : onRefresh),
-          if (MediaQuery.sizeOf(context).width < 600)
-            PopupMenuButton<VoidCallback>(
-                tooltip: 'SMS automation',
-                icon: const Icon(Icons.sms_outlined),
-                enabled: ready,
-                onSelected: (open) => open(),
-                itemBuilder: (_) => [
-                      for (final (label, _, open) in pages)
-                        PopupMenuItem(value: open, child: Text(label))
-                    ])
-          else
-            for (final (label, icon, open) in pages)
-              IconButton(
-                  tooltip: label,
-                  icon: Icon(icon),
-                  onPressed: ready ? open : null),
+          InboxCount(
+              repository: repository,
+              data: budget,
+              builder: (context, count) => automation(context, count,
+                  ready: budget != null && !quitting)),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
@@ -172,7 +190,8 @@ class HostedBudget extends StatelessWidget {
                         ExpansionTile(
                             title: const Text('Categories'),
                             children: [
-                              for (final c in budget.categories)
+                              for (final c in budget.categories
+                                  .where((c) => !c.isReserved))
                                 ListTile(
                                     title: Text(c.name),
                                     subtitle:

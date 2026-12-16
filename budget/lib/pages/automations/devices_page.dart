@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../struct/server/client.dart';
 import '../../struct/server/models.dart';
+import 'common.dart';
 
 const _receiptLabels = {
   'accepted': 'waiting to be processed',
@@ -142,10 +143,7 @@ class _DevicesPageState extends State<DevicesPage> {
                           'It cannot read or change your budget.'),
                       const SizedBox(height: 12),
                       if (busy) const LinearProgressIndicator(),
-                      if (error != null)
-                        Text(error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
+                      if (error != null) ErrorNote(error!),
                       if (rows != null && rows.isEmpty)
                         const Padding(
                             padding: EdgeInsets.symmetric(vertical: 20),
@@ -305,10 +303,7 @@ class _AddDeviceState extends State<_AddDevice> {
                               : (v) => setState(() => remember = v == true)),
                     ],
                     const SizedBox(height: 12),
-                    if (error != null)
-                      Text(error!,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error)),
+                    if (error != null) ErrorNote(error!),
                     const SizedBox(height: 12),
                     FilledButton(
                         onPressed: saving ? null : submit,

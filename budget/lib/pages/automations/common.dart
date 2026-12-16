@@ -15,6 +15,18 @@ String localMoment(BuildContext context, String time) {
       '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }
 
+/// A problem that a screen reader announces as soon as it appears.
+class ErrorNote extends StatelessWidget {
+  final String message;
+  const ErrorNote(this.message, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+      liveRegion: true,
+      child: Text(message,
+          style: TextStyle(color: Theme.of(context).colorScheme.error)));
+}
+
 Future<bool> confirm(BuildContext context,
         {required String title,
         required String action,

@@ -5,6 +5,7 @@ import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import 'common.dart';
 import 'follow_up.dart';
+import 'inbox_count.dart';
 import 'receipt_review.dart';
 
 /// Messages that were not saved, and saved payments without a real category.
@@ -115,7 +116,7 @@ class _InboxPageState extends State<InboxPage> {
 
   Widget receiptCard(Json row) {
     final state = row['state'];
-    final open = state == 'needs_review' || state == 'failed';
+    final open = canSettle(row);
     return Card(
         child: ListTile(
             leading: const Icon(Icons.sms_outlined),
@@ -147,10 +148,7 @@ class _InboxPageState extends State<InboxPage> {
                 constraints: const BoxConstraints(maxWidth: 780),
                 child: ListView(padding: const EdgeInsets.all(20), children: [
                   if (busy) const LinearProgressIndicator(),
-                  if (error != null)
-                    Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
+                  if (error != null) ErrorNote(error!),
                   Text('Messages not saved yet', style: titles),
                   const Text('These do not count in your totals.'),
                   if (rows != null && rows.isEmpty) const Text('None.'),
@@ -254,6 +252,7 @@ class _EntryReviewState extends State<_EntryReview> {
                         // Keeping the same category would not finish the review.
                         for (final c in widget.data.categories)
                           if (c.income == entry.income &&
+                              !c.isReserved &&
                               c.id != entry.categoryId)
                             c.id: c.name
                       },
@@ -264,10 +263,7 @@ class _EntryReviewState extends State<_EntryReview> {
                                 error = null;
                               })),
                   const SizedBox(height: 12),
-                  if (error != null)
-                    Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
+                  if (error != null) ErrorNote(error!),
                   SaveChoices(onSave: saving ? null : save),
                 ]))));
   }

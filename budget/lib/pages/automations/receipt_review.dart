@@ -340,7 +340,7 @@ class _ReceiptReviewState extends State<ReceiptReview> {
             value: category,
             options: {
               for (final c in widget.data.categories)
-                if (c.income == income) c.id: c.name
+                if (c.income == income && !c.isReserved) c.id: c.name
             },
             onChanged: busy ? null : (v) => setState(() => category = v)),
         ListTile(
@@ -410,12 +410,7 @@ class _ReceiptReviewState extends State<ReceiptReview> {
                                 ...fields(),
                                 const SizedBox(height: 12),
                               ],
-                              if (error != null)
-                                Text(error!,
-                                    style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)),
+                              if (error != null) ErrorNote(error!),
                               if (row != null) ...[
                                 SaveChoices(onSave: busy ? null : save),
                                 const Divider(height: 32),

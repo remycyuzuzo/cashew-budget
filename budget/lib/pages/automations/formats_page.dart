@@ -132,12 +132,14 @@ class _FormatsPageState extends State<FormatsPage> {
           subtitle: Text('${version['sender']} → '
               '${wallet ?? 'Deleted wallet'}\n$status'),
           isThreeLine: true,
-          trailing: Switch(
-              value: format.enabled,
-              onChanged: busy
-                  ? null
-                  : (value) => run(() =>
-                      send('PATCH', '/${format.id}', {'enabled': value})))),
+          trailing: Tooltip(
+              message: 'Use ${format.name}',
+              child: Switch(
+                  value: format.enabled,
+                  onChanged: busy
+                      ? null
+                      : (value) => run(() => send(
+                          'PATCH', '/${format.id}', {'enabled': value}))))),
       OverflowBar(alignment: MainAxisAlignment.end, children: [
         if (format.versions.length > 1)
           PopupMenuButton<int>(
@@ -190,10 +192,7 @@ class _FormatsPageState extends State<FormatsPage> {
                           'amount, title and other details in its messages.'),
                       const SizedBox(height: 12),
                       if (busy) const LinearProgressIndicator(),
-                      if (error != null)
-                        Text(error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
+                      if (error != null) ErrorNote(error!),
                       if (rows != null && rows.isEmpty)
                         const Padding(
                             padding: EdgeInsets.symmetric(vertical: 20),
