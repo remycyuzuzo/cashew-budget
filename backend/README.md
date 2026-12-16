@@ -63,6 +63,7 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `POST /api/v1/batch` | Up to 100 creates, updates and deletes that commit together or not at all. A create may supply its own UUID so later commands can refer to it. |
 | `POST`, `PATCH`, `DELETE /api/v1/transfers` | Write both sides of a transfer between wallets of one currency. A single side cannot be edited through transactions. |
 | `POST /api/v1/corrections` | State a wallet's real balance. The server records the difference under Balance Correction. |
+| `/api/v1/imports` | Move a schema 46 backup across: start, send rows, exclude broken ones, validate for a dry-run report, then activate in one commit. Resumable by file fingerprint. |
 | `GET /api/v1/settings`, `PUT /api/v1/settings/{key}` | Portable preferences. The last write wins. |
 | `GET /api/v1/bootstrap` | Consistent snapshot plus a cursor. A new account with no ledger history gets wallet 0 in RWF and two Uncategorized categories. |
 | `GET /api/v1/changes?after=3&limit=100` | Ordered upserts and deletions since the last applied cursor. Apply each page and its cursor together. Repeat while has_more is true. A 410 requires a fresh snapshot. |

@@ -54,6 +54,7 @@ test('routes every ledger resource and grouped write',async () => {
   for(const [method,path] of [['POST','/api/v1/budgets'],['PATCH','/api/v1/objectives/'+id],['DELETE','/api/v1/recurrences/'+id],
       ['GET','/api/v1/category-limits'],['PATCH','/api/v1/transactions/'+id+'%3A%3Apredict%3A%3A1'],['POST','/api/v1/batch'],
       ['POST','/api/v1/corrections'],['POST','/api/v1/transfers'],['DELETE','/api/v1/transfers/'+id],
+      ['POST','/api/v1/imports'],['GET','/api/v1/imports/'+id],['POST','/api/v1/imports/'+id+'/activate'],
       ['GET','/api/v1/settings'],['PUT','/api/v1/settings/theme']]) {
     assert.equal((await call(method,path)).status,200,path);
   }

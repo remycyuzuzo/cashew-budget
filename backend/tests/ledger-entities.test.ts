@@ -138,6 +138,14 @@ test('budgets, goals, limits, titles and subcategories stay consistent and sync'
   }
   await assert.rejects(mutate(db, a, 'category', 'PATCH', snacks, edit({ parent_category_id: null })), { code: 'in_use' });
 
+  // A deleted exclusion never blocks editing its budget, but cannot be added.
+  const gone = await add(db, a, 'transactions', { ...expense, objective_id: null, budget_id: null });
+  const side = await add(db, a, 'budgets', { ...monthly, category_ids: [], excluded_transaction_ids: [gone] });
+  await mutate(db, a, 'transaction', 'DELETE', gone, remove());
+  await mutate(db, a, 'budget', 'PATCH', side, edit({ name: 'Side' }));
+  await mutate(db, a, 'budget', 'PATCH', side, edit({ excluded_transaction_ids: [] }, '2'));
+  await assert.rejects(mutate(db, a, 'budget', 'PATCH', side, edit({ excluded_transaction_ids: [gone] }, '3')), { code: 'invalid_input' });
+
   // Moving to another category drops the old subcategory.
   await mutate(db, a, 'transaction', 'PATCH', lunch, edit({ category_id: 'uncategorized', objective_id: null, budget_id: null }));
   assert.equal((await listRows(db, a, 'transaction', lunch))[0].subcategory_id, undefined);

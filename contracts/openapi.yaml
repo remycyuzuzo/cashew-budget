@@ -617,6 +617,115 @@ paths:
         '200': { $ref: '#/components/responses/Written' }
         '404': { $ref: '#/components/responses/Failure' }
         '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports:
+    post:
+      description: |
+        Starts an import of a schema 46 backup, or returns the existing one for
+        the same file so it can resume.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [source_schema, source_fingerprint, counts]
+              properties:
+                source_schema: { const: 46 }
+                source_fingerprint: { description: SHA-256 of the backup file, type: string, pattern: '^[0-9a-f]{64}$' }
+                counts: { $ref: '#/components/schemas/TableCounts' }
+      responses:
+        '201': { $ref: '#/components/responses/Import' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ImportId' }
+    get:
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '404': { $ref: '#/components/responses/Failure' }
+    delete:
+      description: Cancels an import that has not been activated. Send an empty object.
+      responses:
+        '200': { description: Cancelled }
+        '409': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports/{id}/rows:
+    parameters:
+      - { $ref: '#/components/parameters/ImportId' }
+    post:
+      description: |
+        Stores rows exactly as SQLite holds them: snake_case columns, 0 or 1 for
+        booleans, unix seconds for dates and JSON text for lists. Keep each
+        request under 32 KB. Sending a row again replaces it. Only portable
+        preferences are kept from app_settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [table, rows]
+              properties:
+                table: { $ref: '#/components/schemas/SourceTable' }
+                rows: { type: array, minItems: 1, maxItems: 500, items: { type: object } }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports/{id}/exclude:
+    parameters:
+      - { $ref: '#/components/parameters/ImportId' }
+    post:
+      description: |
+        Leaves rows out of the import. Send a row again to bring it back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [table, source_ids]
+              properties:
+                table: { $ref: '#/components/schemas/SourceTable' }
+                source_ids: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports/{id}/validate:
+    parameters:
+      - { $ref: '#/components/parameters/ImportId' }
+    post:
+      description: |
+        The dry run. Writes nothing but the report.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/imports/{id}/activate:
+    parameters:
+      - { $ref: '#/components/parameters/ImportId' }
+    post:
+      description: |
+        Moves every row into the account in one commit. Needs a successful dry
+        run. Repeating it returns the finished import. Old cursors then return
+        410, so clients fetch a new snapshot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
   /api/v1/bootstrap:
     get:
       responses:
@@ -652,6 +761,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ImportId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     Resource:
       name: resource
       in: path
@@ -666,6 +780,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Change' }
+    Import:
+      description: The import and its latest report
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Import' }
     WrittenAll:
       description: Every change the request made, in order, including when replayed
       content:
@@ -738,6 +857,81 @@ components:
       properties:
         operation_id: { type: string, format: uuid }
         expected_version: { $ref: '#/components/schemas/Version' }
+    SourceTable:
+      type: string
+      enum: [wallets, categories, objectives, budgets, category_budget_limits, associated_titles, transactions, app_settings, scanner_templates, delete_logs]
+    TableCounts:
+      type: object
+      propertyNames: { $ref: '#/components/schemas/SourceTable' }
+      minProperties: 10
+      additionalProperties: { type: integer, minimum: 0 }
+    ImportBalance:
+      type: object
+      additionalProperties: false
+      required: [source, target]
+      properties:
+        source: { type: string }
+        target: { type: string }
+    Import:
+      type: object
+      additionalProperties: false
+      required: [id, status, source_schema, expected, received, report, committed_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [staged, validated, committed] }
+        source_schema: { type: integer }
+        expected: { $ref: '#/components/schemas/TableCounts' }
+        received: { $ref: '#/components/schemas/TableCounts' }
+        committed_at: { type: [string, 'null'], format: date-time }
+        report:
+          description: |
+            Null until the first dry run and after any later change to the rows.
+            An error blocks activation. A warning says what is left out or
+            changed. Issues are capped at 200, errors first.
+          type: [object, 'null']
+          additionalProperties: false
+          required: [ready, errors, warnings, issues, tables, balances]
+          properties:
+            ready: { type: boolean }
+            errors: { type: integer }
+            warnings: { type: integer }
+            issues:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [level, table, source_id, code]
+                properties:
+                  level: { type: string, enum: [error, warning] }
+                  table: { $ref: '#/components/schemas/SourceTable' }
+                  source_id: { type: string }
+                  code: { type: string, pattern: '^[a-z_]+$' }
+            tables:
+              type: object
+              propertyNames: { $ref: '#/components/schemas/SourceTable' }
+              additionalProperties:
+                type: object
+                additionalProperties: false
+                required: [expected, received, excluded, skipped, imported]
+                properties:
+                  expected: { type: integer }
+                  received: { type: integer }
+                  excluded: { type: integer }
+                  skipped: { type: integer }
+                  imported: { type: integer }
+            balances:
+              description: Per wallet in its own currency, from the backup and after conversion
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [wallet_id, currency, matches, paid, upcoming]
+                properties:
+                  wallet_id: { $ref: '#/components/schemas/Id' }
+                  currency: { $ref: '#/components/schemas/Currency' }
+                  matches: { type: boolean }
+                  paid: { $ref: '#/components/schemas/ImportBalance' }
+                  upcoming: { $ref: '#/components/schemas/ImportBalance' }
     Batch:
       type: object
       additionalProperties: false

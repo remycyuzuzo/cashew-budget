@@ -151,9 +151,10 @@ const specs: Record<RecordEntity, Spec> = {
   objective: {
     table: objectives as unknown as Table,
     draft: z.strictObject({
-      type: z.enum(['goal', 'loan', 'savings']), name, target_amount: positiveMoney, currency, wallet_id: recordId,
+      type: z.enum(['goal', 'loan', 'savings']), name, target_amount: money.refine(v => !v.startsWith('-')), currency, wallet_id: recordId,
       income: flag, ...look, emoji_icon_name: emoji, position, pinned: flag, archived: flag, end_at: instant.nullish(),
-    }),
+      // Zero is a loan without a fixed total.
+    }).refine(v => v.type === 'loan' || !isZero(v.target_amount)),
     fixed: ['type'],
     refs: { wallet_id: 'wallet' },
     usedBy: [[transactions, transactions.objectiveId], [transactions, transactions.objectiveLoanId],
@@ -215,6 +216,9 @@ const scope = (table: PgTable, owner: string, column: PgColumn, id?: string) => 
 };
 const alive = (table: Table, owner: string, extra?: SQL) =>
   and(eq(table.userId, owner), isNull(table.deletedAt), extra);
+
+export const inUse = (tx: Tx, owner: string, entity: RecordEntity, id: string) =>
+  isUsed(tx, owner, id, specs[entity].usedBy);
 
 async function isUsed(tx: Tx, owner: string, id: string, usedBy: [PgTable, PgColumn][] = []) {
   for (const [table, column] of usedBy) {
@@ -291,7 +295,11 @@ export async function saveRecord(
   const shared: Values = { currency: draft.currency, income: draft.income };
   for (const [key, target] of Object.entries(refs)) {
     const value = draft[key];
-    const wanted = Array.isArray(value) ? value as string[] : value == null ? [] : [value as string];
+    const listed = Array.isArray(value) ? value as string[] : value == null ? [] : [value as string];
+    // A transaction can be deleted while a budget still excludes it. Entries
+    // already saved must not block later edits.
+    const kept = target === 'transaction' ? (prior?.[key] ?? []) as string[] : [];
+    const wanted = listed.filter(item => !kept.includes(item));
     if (!wanted.length) continue;
     for (const row of await referenced(tx, owner, target, wanted)) {
       if (target === 'transaction' || target === 'objective') continue;
@@ -315,9 +323,9 @@ export async function saveRecord(
 
 // Records a deletion marker for each dependent before its parent.
 export async function deleteRecord(tx: Tx, owner: string, entity: RecordEntity, prior: Row) {
-  const { table, usedBy, cascade = [], links, hardDelete } = specs[entity];
+  const { table, cascade = [], links, hardDelete } = specs[entity];
   if (entity === 'category' && reserved.has(prior.id)) throw new LedgerError(409, 'reserved');
-  if (await isUsed(tx, owner, prior.id, usedBy)) throw new LedgerError(409, 'in_use');
+  if (await inUse(tx, owner, entity, prior.id)) throw new LedgerError(409, 'in_use');
   for (const [child, column] of cascade) {
     const dependents = await tx.select({ id: specs[child].table.id }).from(specs[child].table)
       .where(alive(specs[child].table, owner, eq(column, prior.id)));
