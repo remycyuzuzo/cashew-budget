@@ -298,6 +298,19 @@ function extract(template: TemplateVersion, input: Message, context: Context): E
   }, context);
 }
 
+// The recorded expense is what left the wallet: principal plus a known fee.
+// Integer minor units keep it exact. Income and unknown fees change nothing.
+export function recordedAmount(principal: string, fee: string | null, income: boolean) {
+  if (income || fee === null || /^0(\.0+)?$/.test(fee)) return principal;
+  const minor = (value: string) => {
+    const [whole, cents = ''] = value.replace('-', '').split('.');
+    return BigInt(whole + cents.padEnd(2, '0'));
+  };
+  const digits = String(minor(principal) + minor(fee)).padStart(3, '0');
+  const cents = digits.slice(-2);
+  return `-${digits.slice(0, -2)}${cents === '00' ? '' : '.' + cents}`;
+}
+
 export function decide(located: Located, facts: Facts, context: Context): Evaluation {
   const wallet = context.wallets.get(facts.wallet_id);
   if (!wallet) return review(located, 'missing_required_field', ['wallet']);
@@ -322,8 +335,9 @@ export function decide(located: Located, facts: Facts, context: Context): Evalua
     template_id: located.template_id, template_version: located.template_version,
     extractions: located.extractions, status: 'matched',
     warnings: needs_review ? [...located.warnings, 'uncategorized'] : located.warnings,
-    proposed_transaction: { wallet_id, category_id: reason.category_id, title, amount, currency: code, income,
-      paid: true, occurred_at, fee, needs_review },
+    proposed_transaction: { wallet_id, category_id: reason.category_id, title,
+      amount: recordedAmount(amount, fee, income), currency: code, income, paid: true,
+      occurred_at, fee, needs_review },
     matched_reason: reason,
   } };
 }

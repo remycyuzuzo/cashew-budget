@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluate, templateVersion, type Context, type TemplateVersion } from '../src/payments/template';
+import { recordedAmount, evaluate, templateVersion, type Context, type TemplateVersion } from '../src/payments/template';
 
 const { templates, simulations, rules } = JSON.parse(readFileSync('../contracts/examples/automation.json', 'utf8'));
 const [kenya, , salary] = templates.map((template: unknown) => templateVersion.parse(template)) as TemplateVersion[];
@@ -85,6 +85,15 @@ test('dates use the format timezone and locale, and reject impossible values', (
   const result = run('Paid 1,000 RWF to Shop at 2026-02-31 10:00;Fee 0 RWF', required);
   assert.ok(result.status !== 'matched');
   assert.deepEqual(result.missing_fields, ['event_time']);
+});
+
+test('a known fee is added exactly and only to expenses', () => {
+  for (const [principal, fee, income, total] of [
+    ['-1000', '0', false, '-1000'], ['-1000', null, false, '-1000'], ['-5000', '50', false, '-5050'],
+    ['-12.50', '0.25', false, '-12.75'], ['-12.50', '0.00', false, '-12.50'], ['-0.05', '0.01', false, '-0.06'],
+    ['-0.99', '0.01', false, '-1'], ['-9007199254740993.01', '0.1', false, '-9007199254740993.11'],
+    ['1000', '50', true, '1000'],
+  ] as const) assert.equal(recordedAmount(principal, fee, income), total, `${principal} + ${fee}`);
 });
 
 test('exclusions, repeats, fees, ties and wallets are explicit outcomes', () => {

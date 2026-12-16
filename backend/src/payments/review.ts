@@ -7,7 +7,7 @@ import { LedgerError, lockOwner, recordId } from '../ledger/ledger';
 import type { InboxCipher } from './inbox';
 import type { Jobs } from './jobs';
 import { evaluateSource, loadSource, record, remember, settle, type Source } from './process';
-import type { MatchedReason } from './template';
+import { recordedAmount, type MatchedReason } from './template';
 import { evaluateVersion } from './templates';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -60,7 +60,11 @@ export function createReview(db: Database, cipher: InboxCipher, jobs: Pick<Jobs,
     const { paid: _, needs_review = false, ...found } = matched?.result.proposed_transaction ?? {
       paid: true, wallet_id: source.walletId, occurred_at: source.receipt.receivedAt.toISOString(), fee: null };
     void _;
-    const value = payment.parse({ ...found, ...corrections });
+    // Correcting only the fee updates the total. A corrected amount is the total.
+    const stated = corrections?.amount === undefined && corrections?.income === undefined ? matched?.facts ?? null : null;
+    const value = payment.parse({ ...found, ...corrections,
+      ...(stated && corrections?.fee !== undefined
+        ? { amount: recordedAmount(stated.amount, corrections.fee, stated.income) } : {}) });
     if (value.currency === 'RWF' && value.fee?.includes('.')) throw new LedgerError(422, 'invalid_input');
     const chosen = corrections?.category_id !== undefined || !matched;
     const reason: MatchedReason = chosen
@@ -71,6 +75,7 @@ export function createReview(db: Database, cipher: InboxCipher, jobs: Pick<Jobs,
     }
     await record(tx, source, {
       proposed: { ...value, paid: true, needs_review: !chosen && needs_review }, reason,
+      principal: stated?.amount.replace('-', '') ?? null,
       warnings: matched?.result.warnings ?? [], manual: corrections !== null,
       template: matched ? { id: matched.result.template_id, version: matched.result.template_version, label: matched.label }
         : undefined,

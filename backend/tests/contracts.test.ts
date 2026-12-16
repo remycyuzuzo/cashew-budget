@@ -106,7 +106,7 @@ test('UTF-8 byte spans round-trip multibyte text and preserve exact money semant
   assert.equal(transactions[0].currency, 'KES');
   assert.equal(transactions[0].amount, '-2500');
   assert.equal(automation.templates[0].currency_aliases.KSh, 'KES');
-  assert.equal(transactions[1].amount, '-12.50');
+  assert.equal(transactions[1].amount, '-12.75');
   assert.equal(transactions[1].fee, '0.25');
   assert.equal(transactions[2].amount, '2500.75');
   assert.equal(transactions[2].fee, null);

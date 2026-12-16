@@ -135,13 +135,30 @@ test('a stored SMS becomes exactly one correctable expense',
       }
       assert.deepEqual([(await ledger()).length, await cursor()], [0, settled]);
 
+      // A known fee is part of the expense. Copies and recategorization keep it.
+      const withFee = variant('Fee 0 RWF', 'Fee 50 RWF');
+      const feeReceipt = await deliver(withFee);
+      assert.equal(await run(feeReceipt), 'posted');
+      assert.equal(await run(await deliver(withFee)), 'duplicate');
+      const [charged] = await ledger();
+      assert.ok('amount' in charged);
+      assert.deepEqual([charged.amount, charged.fee], ['-1050', '50']);
+      const [stored] = await db.select().from(smsImportLinks).where(eq(smsImportLinks.receiptId, feeReceipt));
+      assert.equal((stored.matchedReason as { principal: string }).principal, '1000');
+      await mutate(db, owner, 'transaction', 'PATCH', charged.id,
+        { operation_id: randomUUID(), expected_version: '1', record: { category_id: groceries } });
+      const [kept] = await ledger();
+      assert.ok('amount' in kept);
+      assert.deepEqual([kept.amount, kept.fee, kept.category_id], ['-1050', '50', groceries]);
+      await mutate(db, owner, 'transaction', 'DELETE', charged.id, { operation_id: randomUUID(), expected_version: '2' });
+
       // A deleted fallback category is replaced, not revived.
       await mutate(db, owner, 'category', 'DELETE', 'uncategorized',
         { operation_id: randomUUID(), expected_version: '1' });
       assert.equal(await run(await deliver(variant('Fee 0 RWF', 'Thanks'))), 'posted');
       const [fresh] = await ledger();
       assert.ok('amount' in fresh);
-      assert.equal(fresh.fee, null);
+      assert.deepEqual([fresh.fee, fresh.amount], [null, '-1000']);
       assert.notEqual(fresh.category_id, 'uncategorized');
       const names = (await listRows(db, owner, 'category')).filter(c => 'name' in c && c.name === 'Uncategorized');
       assert.equal(names.length, 2);

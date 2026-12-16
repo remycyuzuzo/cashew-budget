@@ -77,7 +77,9 @@ export async function remember(
   return Boolean(marker);
 }
 
-export async function record(tx: Tx, { receipt }: Source, { proposed: payment, reason, warnings, template, manual }: {
+export async function record(tx: Tx, { receipt }: Source, { proposed: payment, principal, reason, warnings, template, manual }: {
+  // The amount stated in the message, before any fee. Null when the owner entered the total.
+  principal: string | null;
   proposed: ProposedTransaction; reason: MatchedReason; warnings: string[];
   template?: { id: string | null; version: number | null; label: string | null }; manual: boolean;
 }) {
@@ -96,7 +98,7 @@ export async function record(tx: Tx, { receipt }: Source, { proposed: payment, r
     ...(!template || template.id === builtInId ? {} : { templateId: template.id, templateVersion: template.version }),
     contactId: reason.contact_id, ruleId: reason.rule_id,
     ruleVersion: reason.rule_version === undefined ? null : BigInt(reason.rule_version),
-    matchedReason: { ...reason, category_id: categoryId, template: template?.label ?? null, warnings },
+    matchedReason: { ...reason, category_id: categoryId, template: template?.label ?? null, warnings, principal },
   });
   const [provenance] = await listImports(tx, owner, row.id);
   await appendChange(tx, owner, 'sms_import', provenance);
@@ -149,7 +151,7 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
       if (repeat) return facts.reference === null ? finish('needs_review', 'possible_duplicate') : finish('duplicate');
       if (!await remember(tx, cipher, source, message, facts, 'posted')) return finish('duplicate');
       await record(tx, source, {
-        proposed: result.proposed_transaction, reason: result.matched_reason, warnings: result.warnings,
+        proposed: result.proposed_transaction, principal: facts.amount.replace('-', ''), reason: result.matched_reason, warnings: result.warnings,
         template: { id: result.template_id, version: result.template_version, label: evaluation.label }, manual: false,
       });
       return finish('posted');

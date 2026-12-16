@@ -142,7 +142,7 @@
         "warnings": [],
         "proposed_transaction": {
           "wallet_id": "usd-card", "category_id": "books", "title": "Niño Books",
-          "amount": "-12.50", "currency": "USD", "income": false, "paid": true,
+          "amount": "-12.75", "currency": "USD", "income": false, "paid": true,
           "occurred_at": "2026-12-13T07:20:00Z", "fee": "0.25", "needs_review": false
         },
         "matched_reason": {

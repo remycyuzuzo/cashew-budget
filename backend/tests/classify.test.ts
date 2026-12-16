@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, ruleDefinition, type Contact, type Rule } from '../src/payments/classify';
-import type { Context, Facts } from '../src/payments/template';
+import { decide as decidePayment, type Context, type Facts } from '../src/payments/template';
 
 const facts = (patch: Partial<Facts> = {}): Facts => ({
   provider: 'momo', wallet_id: '0', fallback_category_id: null, title: 'Sample Shop', amount: '-1000',
@@ -95,4 +95,13 @@ test('every condition must match and meaningless conditions are rejected', () =>
     { type: 'weekday', days: ['fri', 'fri'] },
   ]) assert.throws(() => rule('bad', [condition as Rule['conditions'][number]]), { name: 'ZodError' });
   assert.throws(() => rule('empty', []), { name: 'ZodError' });
+});
+
+test('rule amounts compare the principal while the recorded total includes the fee', () => {
+  const rules = [rule('up to 1,000', [{ type: 'amount', currency: 'RWF', minimum: null, maximum: '1000' }])];
+  const { result } = decidePayment({ template_id: 't', template_version: 1, extractions: [], warnings: [] },
+    facts({ amount: '-1000', fee: '50' }), context(rules));
+  assert.ok(result.status === 'matched');
+  assert.deepEqual([result.matched_reason.strategy, result.matched_reason.condition_results[0].observed,
+    result.proposed_transaction.amount, result.proposed_transaction.fee], ['rule', '1000 RWF', '-1050', '50']);
 });

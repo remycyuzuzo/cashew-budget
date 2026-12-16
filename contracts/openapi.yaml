@@ -731,6 +731,9 @@ components:
         source: { type: string, enum: [manual, sms] }
         needs_review: { type: boolean }
         fee:
+          description: |
+            Provider fee stated in the message. For an SMS expense it is already
+            included in amount. Null means the message stated no fee.
           type: [string, 'null']
           pattern: '^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$'
       allOf:
@@ -840,7 +843,9 @@ components:
         priority, required_phrases, excluded_phrases, currency_aliases, fields]
       not: { anyOf: [{ required: [template_id] }, { required: [version] }, { required: [immutable] }] }
     TemplateExample:
-      description: A redacted message saved with a version. Publishing checks it.
+      description: |
+        A redacted message saved with a version. Publishing checks it. The
+        amount is the recorded total, including a known fee on an expense.
       oneOf:
         - type: object
           additionalProperties: false
@@ -1064,6 +1069,9 @@ components:
         - if: { properties: { strategy: { const: contact } } }
           then: { required: [contact_id] }
     ProposedTransaction:
+      description: |
+        For an expense with a known fee, amount is -(principal + fee). Rule
+        amount conditions compare the principal. Income is never changed.
       type: object
       additionalProperties: false
       required: [wallet_id, category_id, title, amount, currency, income, paid,
@@ -1172,7 +1180,10 @@ components:
         state: { type: string, enum: [posted, duplicate, rejected] }
         transaction_id: { type: [string, 'null'] }
     ReviewAction:
-      description: Approval and correction are idempotent per receipt. Reject and duplicate are terminal.
+      description: |
+        Approval and correction are idempotent per receipt. Reject and duplicate
+        are terminal. A corrected amount is the full total including any fee.
+        Correcting only the fee recalculates the total.
       oneOf:
         - type: object
           additionalProperties: false

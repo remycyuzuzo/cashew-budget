@@ -121,6 +121,15 @@ test('owners settle unresolved messages exactly once and replays cannot undo it'
       const moved = (await ledger()).find(row => row.id === posted.id)!;
       assert.deepEqual([moved.amount, moved.needs_review, (await ledger()).length], ['-1000', false, count + 1]);
 
+      // Correcting a fee recalculates the total. A corrected amount is the total.
+      for (const [corrections, total] of [
+        [{ fee: '100' }, '-1600'], [{ fee: '100', amount: '-1700' }, '-1700'], [{ title: 'Renamed' }, '-1500'],
+      ] as const) {
+        const { id } = await deliver(coffee, 'Sample Card');
+        const { transaction_id } = await review(owner, id, { action: 'correct', corrections }) as { transaction_id: string };
+        assert.equal((await ledger()).find(row => row.id === transaction_id)?.amount, total);
+      }
+
       // Rejected, duplicate and failed messages settle without a ledger change.
       const before = await cursor();
       const unresolved = async (message: string) => {

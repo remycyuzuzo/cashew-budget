@@ -19,11 +19,11 @@ This fictional SMS is a second format to teach the app. Start implementation wit
 | iPhone | A Messages automation sends the matching text once to the private HTTPS endpoint. |
 | Server | The active payment template finds a successful outgoing payment, merchant Green Market, principal 5,000 RWF, fee 50 RWF and reference TX98241. It excludes the balance. |
 | Classification | An exact Green Market rule assigns Groceries. A broader lunch rule also matches but has lower priority. |
-| Cashew | An editable **−5,000 RWF** entry appears in the MoMo wallet with **Automated · SMS** and the rule that chose Groceries. |
+| Cashew | An editable **−5,050 RWF** entry (principal plus fee) appears in the MoMo wallet with **Automated · SMS** and the rule that chose Groceries. |
 | Correction | Choosing Dining changes this purchase. Choosing **Always use Dining for Green Market** also updates the future rule after confirmation. |
 | Retry | Another delivery with the same provider reference returns the existing result. It cannot duplicate the expense or undo the correction. |
 
-The example assumes a separately reported fee. Preserve it as metadata initially. Offer an explicit wallet setting to record a linked fee expense later, with a total debit preview. Check whether the provider already includes the fee in the principal before adding it. Until fees are posted, the recorded total can differ from the wallet debit.
+The example assumes a separately reported fee. The recorded expense is principal plus fee, here 5,050 RWF, and both parts are kept with the import (D06). Without a stated fee, only the principal is recorded with a warning. Confirm with a real statement that the provider does not already include the fee in the principal.
 
 ## 2. Repository map
 
@@ -140,7 +140,7 @@ The user should be able to configure a new provider without writing a regular ex
 | Money candidates | Find numbers beside a configured currency, before or after, allowing optional spaces and case differences. Recognize `5,000 RWF`, `USD 12.50`, `2500Ksh` and `RWF 5 000`. Normalize `KSH` and `KSh` to `KES` internally. Define aliases per provider. |
 | Separators | Use the template locale for grouping and decimal separators. Validate the entire number before converting. If `1,250` could mean two different values under the allowed formats, require a more specific template. |
 | Multiple amounts | Prefer the labeled principal in its payment context. Exclude fees, balances, tax and limits. Never select the first or largest amount just because it has a currency. A currency match alone is a suggestion until a payment template validates it. |
-| Direction and wallet | An outgoing 5,000 RWF payment maps to `amount = -5000`, `income = false` and `paid = true`. A receipt is positive. Verify the wallet currency and category direction. Never silently convert USD into RWF or infer direction from the chosen category. |
+| Direction and wallet | An outgoing 5,000 RWF payment without a fee maps to `amount = -5000`, `income = false` and `paid = true`. A receipt is positive. Verify the wallet currency and category direction. Never silently convert USD into RWF or infer direction from the chosen category. |
 | Event time | Prefer the provider timestamp. Use the configured timezone for a local timestamp. Fall back to actual message receipt time with an explicit flag. If time is unreliable, skip time-dependent rules. |
 | Missing information | Unknown category with a sound payment goes into a real, direction-compatible Uncategorized category. Missing wallet, ambiguous amount, uncertain direction or currency mismatch goes to the review inbox without affecting balances. Never use category `0`, which Cashew reserves for balance corrections. |
 

@@ -38,7 +38,7 @@ The files survive a chat ending when the checkout survives. Files that have not 
 | D03 · Proposed default | Personal, non-commercial use. Target zero monthly cost. Use Frankfurt for both API and database if available. Start with an RWF wallet and Africa/Kigali time. | Keep compute near the data. Confirm free quotas and device behavior before rollout. |
 | D04 · Agreed | PostgreSQL owns all application records. The Flutter app is hosted-only and uses a separate Drift read cache per account; it has no local/offline mode. Do not silently erase legacy browser data. | The hosted product is the only required version. Server authority prevents two writers, stale browser snapshots and account leakage while retaining a recovery path for old data. |
 | D05 · Proposed default | Request 30-day trusted sessions with revocation. Browser calls use the Cloudflare origin. The Shortcut posts directly to the Vercel SMS endpoint using a submit-only token. | Separate browser identity from unattended ingestion. Verify Safari cookies on a real device. |
-| D06 · Proposed default | Store a fee as metadata initially. Missing fee is unknown, zero is a real value. Uncertain payments stay out of totals. Valid uncategorized payments count immediately. | Avoid double charging a fee or recording the balance as an expense. Resolve fee posting policy before final reconciliation. |
+| D06 · Agreed 2026-12-16 | An SMS expense records principal plus its known fee, exactly. The principal and fee are kept as metadata. Zero adds nothing. A missing fee is unknown: record the principal and warn. Income and entries already posted never change. Uncertain payments stay out of totals. Valid uncategorized payments count immediately. | Remy chose one entry that matches the wallet debit over a separate fee expense. Never record the balance as an expense. |
 
 ## Session log
 
@@ -102,7 +102,7 @@ The files survive a chat ending when the checkout survives. Files that have not 
 - **Interfaces** - New session routes: `devices`, `templates`, `contacts`, `rules` and `receipts`. `POST /api/v1/sms` stays phone-only and outside the browser proxy. Migrations 0004 to 0008 are required; 0008 prepares API-04 and API-05. `BudgetApi.send` is public for feature screens.
 - **Evidence** - 37/37 backend tests on a disposable PostgreSQL 18.4 with none skipped, 4/4 Worker tests, production build and loopback smoke. Migration 0008 was applied twice to a fresh and to a populated database. The nine targeted Flutter tests passed after the `send` change.
 - **Not verified** - Vercel queue delivery, its callback authentication and cron, the iPhone Shortcut, Safari, and any hosted deployment. The new Flutter screens have widget tests but no release-browser check.
-- **Open decision** - D06: fees are stored as metadata and are not part of the recorded amount.
+- **Decision** - D06 is settled: a known fee is included in the recorded expense. Rule amount conditions still compare the principal.
 - **Next** - API-04 and UX-02 are active. UX-04 can use the `receipts` detail and review routes.
 
 ### Template for the next shared milestone
