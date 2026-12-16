@@ -76,6 +76,17 @@ export async function evaluateLive(tx: Tx, owner: string, input: Message, wallet
   return { ...evaluation, label: used ? `${used.name} v${used.version}` : null };
 }
 
+// Tests one stored version against a message, published or not.
+export async function evaluateVersion(tx: Tx, owner: string, input: Message, walletId: string, id: string, version: number) {
+  const context = await loadContext(tx, owner);
+  if (id === builtInId && version === 1) return evaluateBuiltIn(input, walletId, context);
+  const [row] = z.uuid().safeParse(id).success ? await tx.select().from(smsTemplateVersions).where(and(
+    eq(smsTemplateVersions.userId, owner), eq(smsTemplateVersions.templateId, id),
+    eq(smsTemplateVersions.version, version))) : [];
+  if (!row) throw new LedgerError(404, 'not_found');
+  return evaluate([withIdentity(id, version, row.definition)], input, context);
+}
+
 export function createTemplateService(db: Database) {
   // A stored definition may only point at the owner's active records.
   async function validate(tx: Reader, owner: string, definition: TemplateDefinition) {

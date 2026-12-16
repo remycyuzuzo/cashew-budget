@@ -78,10 +78,10 @@ export function createJobs(
   }
 
   // Unresolved messages for the signed-in owner. Never includes the body.
-  async function unresolved(owner: string) {
+  async function unresolved(owner: string, id?: string) {
     const rows = await db.select({ receipt: smsReceipts, job: pendingJobs }).from(smsReceipts)
       .innerJoin(pendingJobs, and(eq(pendingJobs.userId, smsReceipts.userId), eq(pendingJobs.receiptId, smsReceipts.id)))
-      .where(and(eq(smsReceipts.userId, owner),
+      .where(and(eq(smsReceipts.userId, owner), id === undefined ? undefined : eq(smsReceipts.id, id),
         inArray(smsReceipts.state, ['accepted', 'processing', 'needs_review', 'failed'])))
       .orderBy(asc(smsReceipts.receivedAt), asc(smsReceipts.id)).limit(200);
     return rows.map(({ receipt, job }) => ({

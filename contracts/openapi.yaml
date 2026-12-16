@@ -389,6 +389,46 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/UnresolvedReceipt' } }
         '401': { $ref: '#/components/responses/Failure' }
+  /api/v1/receipts/{id}:
+    parameters: [{ $ref: '#/components/parameters/Uuid' }]
+    get:
+      responses:
+        '200':
+          description: |
+            One unresolved message with its text and the current live decision.
+            Settled messages are not_found. Do not store this response.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceiptDetail' }
+        '404': { $ref: '#/components/responses/Failure' }
+  /api/v1/receipts/{id}/review:
+    parameters: [{ $ref: '#/components/parameters/Uuid' }]
+    post:
+      description: |
+        Settle a needs_review or failed message. Repeating a decision returns
+        its first result. Category changes to a posted entry use
+        PATCH /api/v1/transactions/{id} instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewAction' }
+      responses:
+        '200':
+          description: The settled state, or a SimulationResult for retry_preview
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ReviewOutcome' }
+                  - { $ref: '#/components/schemas/SimulationResult' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409':
+          description: needs_correction, body_expired, or version_conflict when already settled differently
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
   /api/v1/{resource}:
     parameters:
       - { $ref: '#/components/parameters/Resource' }
@@ -650,7 +690,7 @@ components:
       properties:
         error:
           type: string
-          enum: [examples_failed, unauthorized, forbidden, delivery_conflict, operation_conflict, in_use, version_conflict, invalid_input, too_large, rate_limited, unavailable, not_found, invalid_cursor]
+          enum: [examples_failed, needs_correction, body_expired, unauthorized, forbidden, delivery_conflict, operation_conflict, in_use, version_conflict, invalid_input, too_large, rate_limited, unavailable, not_found, invalid_cursor]
     Wallet:
       type: object
       additionalProperties: false
@@ -1103,6 +1143,34 @@ components:
               template_id: { $ref: '#/components/schemas/Id' }
               template_version: { type: integer, minimum: 1 }
           else: { required: [review_reason] }
+    ReceiptDetail:
+      type: object
+      additionalProperties: false
+      required: [id, device_id, state, reason, received_at, attempts, sender,
+        wallet_id, message, message_expires_at, preview]
+      properties:
+        id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/ReceiptState' }
+        reason: { type: [string, 'null'] }
+        received_at: { type: string, format: date-time }
+        attempts: { type: integer, minimum: 0 }
+        sender: { type: string, minLength: 1, maxLength: 80 }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        message: { type: [string, 'null'] }
+        message_expires_at: { type: [string, 'null'], format: date-time }
+        preview:
+          oneOf:
+            - { $ref: '#/components/schemas/SimulationResult' }
+            - { type: 'null' }
+    ReviewOutcome:
+      type: object
+      additionalProperties: false
+      required: [receipt_id, state, transaction_id]
+      properties:
+        receipt_id: { type: string, format: uuid }
+        state: { type: string, enum: [posted, duplicate, rejected] }
+        transaction_id: { type: [string, 'null'] }
     ReviewAction:
       description: Approval and correction are idempotent per receipt. Reject and duplicate are terminal.
       oneOf:

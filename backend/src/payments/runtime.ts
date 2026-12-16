@@ -4,6 +4,7 @@ import { database } from '../db/client';
 import { createInbox, createInboxCipher } from './inbox';
 import { createJobs } from './jobs';
 import { createProcessor } from './process';
+import { createReview } from './review';
 
 // Keep in step with the trigger in vercel.json.
 const topic = 'sms-receipts';
@@ -11,11 +12,9 @@ const topic = 'sms-receipts';
 function create() {
   const db = database();
   const cipher = createInboxCipher(requireSmsKeys());
-  return {
-    inbox: createInbox(db, cipher),
-    jobs: createJobs(db, createProcessor(db, cipher),
-      receiptId => send(topic, { receipt_id: receiptId }, { idempotencyKey: receiptId })),
-  };
+  const jobs = createJobs(db, createProcessor(db, cipher),
+    receiptId => send(topic, { receipt_id: receiptId }, { idempotencyKey: receiptId }));
+  return { inbox: createInbox(db, cipher), jobs, review: createReview(db, cipher, jobs) };
 }
 
 let instance: ReturnType<typeof create> | undefined;

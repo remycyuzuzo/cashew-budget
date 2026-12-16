@@ -61,7 +61,7 @@ export type Facts = {
   occurred_at: string; fee: string | null; reference: string | null; contact: string | null;
 };
 export type MatchedReason = {
-  strategy: 'contact' | 'rule' | 'template_default' | 'fallback';
+  strategy: 'manual' | 'contact' | 'rule' | 'template_default' | 'fallback';
   category_id: string; needs_review: boolean;
   condition_results: { condition_index: number; matched: boolean; observed: string | null }[];
   contact_id?: string; rule_id?: string; rule_version?: number;
@@ -75,12 +75,12 @@ export type Context = {
   timezone: string;
 };
 type Located = { template_id: string | null; template_version: number | null; extractions: Extraction[]; warnings: Warning[] };
+export type ProposedTransaction = {
+  wallet_id: string; category_id: string; title: string; amount: string; currency: Currency;
+  income: boolean; paid: true; occurred_at: string; fee: string | null; needs_review: boolean;
+};
 type Matched = Located & {
-  status: 'matched'; matched_reason: MatchedReason;
-  proposed_transaction: {
-    wallet_id: string; category_id: string; title: string; amount: string; currency: Currency;
-    income: boolean; paid: true; occurred_at: string; fee: string | null; needs_review: boolean;
-  };
+  status: 'matched'; matched_reason: MatchedReason; proposed_transaction: ProposedTransaction;
 };
 type Unmatched = Located & {
   status: 'review' | 'rejected'; review_reason: ReviewReason; missing_fields: MissingField[];

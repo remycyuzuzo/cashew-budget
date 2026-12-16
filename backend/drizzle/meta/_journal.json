@@ -50,6 +50,13 @@
       "when": 1797449779190,
       "tag": "0006_contact_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797450189792,
+      "tag": "0007_review_failed_receipts",
+      "breakpoints": true
     }
   ]
 }

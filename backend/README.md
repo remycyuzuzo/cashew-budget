@@ -68,6 +68,8 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `/api/v1/contacts` | List, create, replace or delete contacts, their verified identifiers and the category each one always uses. |
 | `/api/v1/rules` | Ordered category rules: list, create, replace, delete, `order` and `simulate`. The order is contact, rule, format default, then Uncategorized. |
 | `GET /api/v1/receipts` | Unresolved messages for the signed-in user: state, reason and attempts, never the text. |
+| `GET /api/v1/receipts/{id}` | One unresolved message with its text and current preview, until it is settled or expires. |
+| `POST /api/v1/receipts/{id}/review` | Approve, correct, reject, mark as a duplicate, or preview again with a chosen format version. Repeating a decision is harmless. |
 | `GET /api/cron/recover` | Daily recovery and purge. Requires `Authorization: Bearer` with `CRON_SECRET`. |
 
 A stored message is published to the Vercel queue after commit. Without a queue, as in local development, the job stays pending and is processed when the owner next loads `bootstrap` or `changes`. Five failed attempts mark it failed and visible in `receipts`.
