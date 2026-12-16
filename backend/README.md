@@ -17,6 +17,8 @@ $localDb = "postgresql://cashew_dev:$($env:CASHEW_DB_PASSWORD)@127.0.0.1:55432/c
   "DATABASE_URL=$localDb"
   "BETTER_AUTH_URL=http://127.0.0.1:8787"
   "BETTER_AUTH_SECRET=$authSecret"
+  "SMS_ENCRYPTION_KEY=$([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))"
+  "SMS_FINGERPRINT_KEY=$([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))"
 ) | Set-Content -Encoding ascii -LiteralPath backend/.env.local
 docker compose up -d --wait db
 if ($LASTEXITCODE -ne 0) { throw "Check Docker Desktop before continuing." }
@@ -60,6 +62,8 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `DELETE /api/v1/{resource}/{id}` | Soft delete using an operation UUID and expected version. Parent records still in use return 409. |
 | `GET /api/v1/bootstrap` | Consistent snapshot plus a cursor. A new account with no ledger history gets wallet 0 in RWF and two Uncategorized categories. |
 | `GET /api/v1/changes?after=3&limit=100` | Ordered upserts and deletions since the last applied cursor. Apply each page and its cursor together. Repeat while has_more is true. A 410 requires a fresh snapshot. |
+| `GET`, `POST`, `DELETE /api/v1/devices` | List, issue or revoke phone credentials. Issuing requires a sign-in within five minutes and shows the token once. |
+| `POST /api/v1/sms` | Phone only, with a device bearer token. Returns 202 after the encrypted message and its pending job commit. Call the API origin directly; the browser proxy does not route it. |
 
 Use `wallets`, `categories` or `transactions` for the resource. For example, first create a wallet with `{"name":"MoMo","currency":"RWF"}` and a category with `{"name":"Food","income":false}` as their respective records. Use the returned IDs in the following illustrative transaction body.
 

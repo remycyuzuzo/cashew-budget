@@ -20,3 +20,19 @@ export function requireConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   return parsed.data;
 }
+
+const smsKeySchema = z.object({
+  SMS_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i),
+  SMS_FINGERPRINT_KEY: z.string().min(32),
+});
+export type SmsKeys = z.infer<typeof smsKeySchema>;
+
+// Separate from requireConfig so browser budgeting works before SMS is set up.
+export function requireSmsKeys(env: NodeJS.ProcessEnv = process.env): SmsKeys {
+  const parsed = smsKeySchema.safeParse(env);
+  if (!parsed.success) {
+    throw new Error('Invalid SMS configuration: ' +
+      parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
+  }
+  return parsed.data;
+}
