@@ -10,6 +10,9 @@ const routes = [
   [/^\/api\/v1\/templates\/preview$/, ['POST']],
   [/^\/api\/v1\/templates\/[0-9a-f-]{36}$/, ['PATCH']],
   [/^\/api\/v1\/templates\/[0-9a-f-]{36}\/(versions|publish)$/, ['POST']],
+  [/^\/api\/v1\/(rules|contacts)$/, ['GET','POST']],
+  [/^\/api\/v1\/rules\/(order|simulate)$/, ['POST']],
+  [/^\/api\/v1\/(rules|contacts)\/[0-9a-f-]{36}$/, ['PATCH','DELETE']],
 ];
 
 function failure(status, error) {

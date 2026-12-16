@@ -107,6 +107,9 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
         // The built-in format has no stored version to link to.
         ...(result.template_id === builtInId ? {} :
           { templateId: result.template_id, templateVersion: result.template_version }),
+        contactId: result.matched_reason.contact_id, ruleId: result.matched_reason.rule_id,
+        ruleVersion: result.matched_reason.rule_version === undefined
+          ? null : BigInt(result.matched_reason.rule_version),
         matchedReason: {
           ...result.matched_reason, category_id: categoryId, template: label, warnings: result.warnings,
         },

@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNotNull, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client';
-import { categories, smsTemplates, smsTemplateVersions, wallets } from '../db/schema';
+import { categories, smsTemplates, smsTemplateVersions, user, wallets } from '../db/schema';
 import { LedgerError, lockOwner } from '../ledger/ledger';
 import { builtInId, evaluateBuiltIn } from './builtin';
+import { ruleDefinition, type Rule } from './classify';
+import { listContacts, listRules } from './rules';
 import {
   evaluate, templateDefinition, templateVersion,
   type Context, type Currency, type Message, type TemplateDefinition, type TemplateVersion,
@@ -30,7 +32,7 @@ const updateInput = z.strictObject({ name: name.optional(), enabled: z.boolean()
 export const simulationInput = z.strictObject({
   template: templateVersion, sender: z.string().min(1).max(80),
   received_at: z.iso.datetime({ offset: true }).refine(v => Number.isFinite(Date.parse(v))),
-  message, rules: z.array(z.never()).default([]),
+  message, rules: z.array(ruleDefinition).max(200).default([]),
 });
 
 export class ExamplesFailed extends LedgerError {
@@ -42,7 +44,9 @@ export async function loadContext(db: Reader, owner: string): Promise<Context> {
     .where(and(eq(wallets.userId, owner), isNull(wallets.deletedAt)));
   const ownCategories = await db.select({ id: categories.id, name: categories.name, income: categories.income })
     .from(categories).where(and(eq(categories.userId, owner), isNull(categories.deletedAt)));
+  const [profile] = await db.select({ timezone: user.timezone }).from(user).where(eq(user.id, owner));
   return {
+    contacts: await listContacts(db, owner), rules: await listRules(db, owner), timezone: profile.timezone,
     wallets: new Map(ownWallets.map(w => [w.id, w.currency as Currency])),
     categories: new Map(ownCategories.map(c => [c.id, { income: c.income, uncategorized: c.name === 'Uncategorized' }])),
   };
@@ -51,8 +55,10 @@ export async function loadContext(db: Reader, owner: string): Promise<Context> {
 const withIdentity = (id: string, version: number, definition: unknown): TemplateVersion =>
   ({ template_id: id, version, immutable: true, ...definition as TemplateDefinition });
 
-export async function evaluateLive(tx: Tx, owner: string, input: Message, walletId: string) {
-  const context = await loadContext(tx, owner);
+// The only path from a message to a decision, for both processing and simulation.
+export async function evaluateLive(tx: Tx, owner: string, input: Message, walletId: string, rules?: Rule[]) {
+  const saved = await loadContext(tx, owner);
+  const context = rules ? { ...saved, rules } : saved;
   const rows = await tx.select({
     id: smsTemplates.id, name: smsTemplates.name,
     version: smsTemplateVersions.version, definition: smsTemplateVersions.definition,
@@ -166,7 +172,8 @@ export function createTemplateService(db: Database) {
     // Reads only. The draft may have never been saved.
     async preview(owner: string, input: unknown) {
       const value = simulationInput.parse(input);
-      return evaluate([value.template], value, await validate(db, owner, value.template)).result;
+      const context = await validate(db, owner, value.template);
+      return evaluate([value.template], value, { ...context, rules: value.rules }).result;
     },
   };
 }

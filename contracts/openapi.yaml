@@ -223,6 +223,163 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SimulationResult' }
         '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/rules:
+    get:
+      responses:
+        '200':
+          description: Category rules in evaluation order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RuleDefinition' } }
+    post:
+      description: Without a priority the rule is added last.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuleDraft' }
+      responses:
+        '201':
+          description: The new rule
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleDefinition' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/rules/order:
+    post:
+      description: Set the order of every rule at once. A list that misses a rule is a version_conflict.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rule_ids]
+              properties:
+                rule_ids: { type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Every rule in its new order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RuleDefinition' } }
+        '409': { $ref: '#/components/responses/Failure' }
+  /api/v1/rules/simulate:
+    post:
+      description: Run a sample message through the live formats, contacts and rules. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [wallet_id, sender, received_at, message]
+              properties:
+                wallet_id: { $ref: '#/components/schemas/Id' }
+                sender: { type: string, minLength: 1, maxLength: 80 }
+                received_at: { type: string, format: date-time }
+                message: { type: string, minLength: 1, maxLength: 2048 }
+                rules:
+                  description: Unsaved rules to test. Null or missing uses the saved rules.
+                  type: [array, 'null']
+                  maxItems: 200
+                  items: { $ref: '#/components/schemas/RuleDefinition' }
+      responses:
+        '200':
+          description: Simulated result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulationResult' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/rules/{id}:
+    parameters: [{ $ref: '#/components/parameters/Uuid' }]
+    patch:
+      description: Replace the rule. Its version increases.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuleEdit' }
+      responses:
+        '200':
+          description: The edited rule
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleDefinition' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+    delete:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Removal' }
+      responses:
+        '200':
+          description: Deleted. Earlier payments keep their explanation.
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
+  /api/v1/contacts:
+    get:
+      responses:
+        '200':
+          description: Contacts with their identifiers
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Contact' } }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactDraft' }
+      responses:
+        '201':
+          description: The new contact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contact' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/contacts/{id}:
+    parameters: [{ $ref: '#/components/parameters/Uuid' }]
+    patch:
+      description: Replace the contact and all its identifiers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactEdit' }
+      responses:
+        '200':
+          description: The edited contact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contact' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+    delete:
+      description: Returns in_use while a rule still names the contact.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Removal' }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
   /api/v1/receipts:
     get:
       responses:
@@ -755,6 +912,89 @@ components:
           items: { $ref: '#/components/schemas/RuleCondition' }
         target_category_id: { $ref: '#/components/schemas/Id' }
         direction: { type: string, enum: [expense, income] }
+    RuleDraft:
+      type: object
+      additionalProperties: false
+      required: [name, conditions, target_category_id, direction]
+      properties:
+        name: { $ref: '#/components/schemas/RuleDefinition/properties/name' }
+        enabled: { $ref: '#/components/schemas/RuleDefinition/properties/enabled' }
+        priority: { $ref: '#/components/schemas/RuleDefinition/properties/priority' }
+        conditions: { $ref: '#/components/schemas/RuleDefinition/properties/conditions' }
+        target_category_id: { $ref: '#/components/schemas/RuleDefinition/properties/target_category_id' }
+        direction: { $ref: '#/components/schemas/RuleDefinition/properties/direction' }
+    RuleEdit:
+      type: object
+      additionalProperties: false
+      required: [expected_version, name, enabled, priority, conditions, target_category_id, direction]
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        name: { $ref: '#/components/schemas/RuleDefinition/properties/name' }
+        enabled: { $ref: '#/components/schemas/RuleDefinition/properties/enabled' }
+        priority: { $ref: '#/components/schemas/RuleDefinition/properties/priority' }
+        conditions: { $ref: '#/components/schemas/RuleDefinition/properties/conditions' }
+        target_category_id: { $ref: '#/components/schemas/RuleDefinition/properties/target_category_id' }
+        direction: { $ref: '#/components/schemas/RuleDefinition/properties/direction' }
+    Removal:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+    ContactAlias:
+      description: Only a verified, exact identifier from the same provider names a contact.
+      type: object
+      additionalProperties: false
+      required: [provider, value, verified]
+      properties:
+        provider: { type: string, minLength: 1, maxLength: 80 }
+        value: { type: string, minLength: 1, maxLength: 250 }
+        verified: { type: boolean }
+    ContactDraft:
+      type: object
+      additionalProperties: false
+      required: [name, expense_category_id, income_category_id, aliases]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 250 }
+        expense_category_id:
+          description: Used for every expense from this contact, before any rule.
+          type: [string, 'null']
+        income_category_id: { type: [string, 'null'] }
+        aliases:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ContactAlias' }
+    ContactEdit:
+      type: object
+      additionalProperties: false
+      required: [expected_version, name, expense_category_id, income_category_id, aliases]
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        expense_category_id:
+          description: Used for every expense from this contact, before any rule.
+          type: [string, 'null']
+        income_category_id: { type: [string, 'null'] }
+        aliases:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ContactAlias' }
+    Contact:
+      type: object
+      additionalProperties: false
+      required: [id, version, name, expense_category_id, income_category_id, aliases]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        expense_category_id:
+          description: Used for every expense from this contact, before any rule.
+          type: [string, 'null']
+        income_category_id: { type: [string, 'null'] }
+        aliases:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ContactAlias' }
     ConditionResult:
       type: object
       additionalProperties: false

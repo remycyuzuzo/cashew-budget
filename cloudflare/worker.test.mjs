@@ -40,7 +40,8 @@ test('routes phone management but not phone intake through the browser origin',a
   const call = (method,path)=>handle(new Request(origin+path,{method,headers:{Origin:origin}}),env,()=>Response.json([]));
   const id = '00000000-0000-4000-8000-000000000001';
   for(const [method,path] of [['GET','/api/v1/devices'],['POST','/api/v1/devices'],['DELETE','/api/v1/devices/'+id],['GET','/api/v1/receipts'],
-      ['POST','/api/v1/templates/preview'],['PATCH','/api/v1/templates/'+id],['POST','/api/v1/templates/'+id+'/publish']]) {
+      ['POST','/api/v1/templates/preview'],['PATCH','/api/v1/templates/'+id],['POST','/api/v1/templates/'+id+'/publish'],
+      ['POST','/api/v1/rules/simulate'],['PATCH','/api/v1/rules/'+id],['DELETE','/api/v1/contacts/'+id]]) {
     assert.equal((await call(method,path)).status,200,path);
   }
   assert.equal((await call('GET','/api/v1/devices/'+id)).status,405);

@@ -65,6 +65,8 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `GET`, `POST`, `DELETE /api/v1/devices` | List, issue or revoke phone credentials. Issuing requires a sign-in within five minutes and shows the token once. |
 | `POST /api/v1/sms` | Phone only, with a device bearer token. Returns 202 after the encrypted message and its pending job commit. Call the API origin directly; the browser proxy does not route it. |
 | `/api/v1/templates` | Message formats: list, create, add a version, publish or roll back, enable and preview. A published format replaces the built-in MoMo format for its sender. |
+| `/api/v1/contacts` | List, create, replace or delete contacts, their verified identifiers and the category each one always uses. |
+| `/api/v1/rules` | Ordered category rules: list, create, replace, delete, `order` and `simulate`. The order is contact, rule, format default, then Uncategorized. |
 | `GET /api/v1/receipts` | Unresolved messages for the signed-in user: state, reason and attempts, never the text. |
 | `GET /api/cron/recover` | Daily recovery and purge. Requires `Authorization: Bearer` with `CRON_SECRET`. |
 

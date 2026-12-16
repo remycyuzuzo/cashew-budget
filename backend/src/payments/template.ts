@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { recordId } from '../ledger/ledger';
+import { classify, type Contact, type Rule } from './classify';
 
 // Deterministic, side-effect free. Preview and live processing both call
 // evaluate(), so the same version always gives the same result.
@@ -69,6 +70,9 @@ export type Context = {
   // Active wallets and categories owned by the account.
   wallets: Map<string, Currency>;
   categories: Map<string, { income: boolean; uncategorized: boolean }>;
+  contacts: Contact[];
+  rules: Rule[];
+  timezone: string;
 };
 type Located = { template_id: string | null; template_version: number | null; extractions: Extraction[]; warnings: Warning[] };
 type Matched = Located & {
@@ -128,19 +132,15 @@ function toAmount(match: RegExpMatchArray, template: TemplateDefinition): Amount
 
 // ---- Dates
 
-function civilParts(ms: number, timeZone: string) {
+function civilTime(ms: number, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', second: 'numeric', weekday: 'short',
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
   }).formatToParts(ms);
   const get = (type: string) => parts.find(p => p.type === type)!.value;
   const [year, month, day, hour, minute, second] =
     ['year', 'month', 'day', 'hour', 'minute', 'second'].map(type => Number(get(type)));
-  return { utc: Date.UTC(year, month - 1, day, hour, minute, second), hour, minute, weekday: get('weekday').toLowerCase() };
-}
-export function localClock(instant: string, timeZone: string) {
-  const { hour, minute, weekday } = civilParts(Date.parse(instant), timeZone);
-  return { minutes: hour * 60 + minute, weekday };
+  return Date.UTC(year, month - 1, day, hour, minute, second);
 }
 
 const toIso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -174,9 +174,9 @@ function instantOf(raw: string, template: TemplateDefinition): string | null {
       [hour, minute, second].map(n => String(n).padStart(2, '0')).join(':')) return null;
   // Shift by the zone's offset at that instant. A local time skipped by a
   // clock change never converts back, so it is rejected.
-  let ms = civil - (civilParts(civil, template.timezone).utc - civil);
-  ms = civil - (civilParts(ms, template.timezone).utc - ms);
-  return civilParts(ms, template.timezone).utc === civil ? toIso(ms) : null;
+  let ms = civil - (civilTime(civil, template.timezone) - civil);
+  ms = civil - (civilTime(ms, template.timezone) - ms);
+  return civilTime(ms, template.timezone) === civil ? toIso(ms) : null;
 }
 
 // ---- Matching
@@ -310,10 +310,13 @@ export function decide(located: Located, facts: Facts, context: Context): Evalua
   // Live processing creates this category if the account no longer has one.
   const general = generals.includes(preferred) ? preferred : generals[0] ?? preferred;
   const chosen = usable?.income === facts.income ? facts.fallback_category_id! : general;
-  const needs_review = chosen === general || Boolean(usable?.uncategorized);
-  const reason: MatchedReason = {
-    strategy: needs_review ? 'fallback' : 'template_default', category_id: chosen, needs_review, condition_results: [],
+  const unresolved = chosen === general || Boolean(usable?.uncategorized);
+  const decision = classify(facts, context, !located.warnings.includes('event_time_from_receipt'));
+  if (decision === 'tie') return review(located, 'rule_tie');
+  const reason: MatchedReason = decision ?? {
+    strategy: unresolved ? 'fallback' : 'template_default', category_id: chosen, needs_review: unresolved, condition_results: [],
   };
+  const { needs_review } = reason;
   const { wallet_id, title, amount, currency: code, income, occurred_at, fee } = facts;
   return { facts, result: {
     template_id: located.template_id, template_version: located.template_version,

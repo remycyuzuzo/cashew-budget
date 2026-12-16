@@ -585,6 +585,20 @@ export const contacts = pgTable('contacts', {
   check('contact_version', sql`${t.version} > 0`),
 ]);
 
+// The category an owner always wants for a contact, separately per direction.
+export const contactCategories = pgTable('contact_categories', {
+  userId: userId(),
+  contactId: varchar('contact_id', { length: 128 }).notNull(),
+  income: boolean().notNull(),
+  categoryId: varchar('category_id', { length: 128 }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.contactId, t.income] }),
+  foreignKey({ columns: [t.userId, t.contactId], foreignColumns: [contacts.userId, contacts.id],
+    name: 'contact_category_parent' }).onDelete('cascade'),
+  foreignKey({ columns: [t.userId, t.categoryId, t.income],
+    foreignColumns: [categories.userId, categories.id, categories.income], name: 'contact_category_owned' }),
+]);
+
 export const contactAliases = pgTable('contact_aliases', {
   userId: userId(),
   id: uuid().notNull(),
@@ -610,6 +624,8 @@ export const classificationRules = pgTable('classification_rules', {
   conditions: jsonb().notNull(),
   targetCategoryId: varchar('target_category_id', { length: 128 }).notNull(),
   income: boolean().notNull(),
+  // Kept so an import link can still name the rule that chose its category.
+  deletedAt: instant('deleted_at'),
   ...timestamps(),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluate, templateVersion, type Context, type TemplateVersion } from '../src/payments/template';
 
-const { templates, simulations } = JSON.parse(readFileSync('../contracts/examples/automation.json', 'utf8'));
+const { templates, simulations, rules } = JSON.parse(readFileSync('../contracts/examples/automation.json', 'utf8'));
 const [kenya, , salary] = templates.map((template: unknown) => templateVersion.parse(template)) as TemplateVersion[];
 const context: Context = {
   wallets: new Map([['kes-wallet', 'KES'], ['usd-card', 'USD'], ['rwf', 'RWF']]),
@@ -11,6 +11,7 @@ const context: Context = {
     ['uncategorized-expense', { income: false, uncategorized: true }],
     ['books', { income: false, uncategorized: false }], ['salary', { income: true, uncategorized: false }],
   ]),
+  contacts: [], rules: [], timezone: 'Africa/Kigali',
 };
 // A compact format for exercising one field at a time.
 const pay = (patch: Partial<TemplateVersion> = {}): TemplateVersion => ({
@@ -30,11 +31,15 @@ const amount = (text: string, patch: Partial<TemplateVersion> = {}) => {
   return result.status === 'matched' ? result.proposed_transaction.amount : result.review_reason;
 };
 
-test('shared simulations that need no contact produce their exact contract result', () => {
-  for (const index of [0, 2]) {
-    const { request, result } = simulations[index];
+test('shared simulations produce their exact contract result', () => {
+  const contacts = [{
+    id: 'contact-books', expense_category_id: 'books', income_category_id: null,
+    aliases: [{ provider: 'Sample Card', value: 'Niño Books', verified: true }],
+  }];
+  for (const { request, result } of simulations) {
     const { template_index, sender, received_at, message } = request;
-    assert.deepEqual(evaluate([templates[template_index]], { sender, received_at, message }, context).result, result);
+    assert.deepEqual(evaluate([templates[template_index]], { sender, received_at, message },
+      { ...context, contacts, rules }).result, result);
   }
 });
 
