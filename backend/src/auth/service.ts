@@ -105,7 +105,9 @@ export function createAuthService(db: Database, config: ReturnType<typeof requir
   return { identity, handle };
 }
 
-let service: ReturnType<typeof createAuthService> | undefined;
+export type AuthService = ReturnType<typeof createAuthService>;
+
+let service: AuthService | undefined;
 export function authService() {
   return service ??= createAuthService(database(), requireConfig());
 }

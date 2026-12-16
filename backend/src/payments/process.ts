@@ -2,33 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/client';
 import {
-  categories, pendingJobs, smsDeduplication, smsDevices, smsImportLinks, smsReceipts, wallets,
+  categories, pendingJobs, smsDeduplication, smsDevices, smsImportLinks, smsReceipts,
 } from '../db/schema';
 import { appendChange, categoryDto, listImports, lockOwner, saveTransaction } from '../ledger/ledger';
 import type { InboxCipher } from './inbox';
-import { parsePayment, type ParseResult } from './parse';
+import { builtInId, evaluateLive } from './templates';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Outcome = 'posted' | 'needs_review' | 'duplicate';
 export type Claim = { owner: string; receiptId: string; leaseId: string; attempts: number };
-const provider = 'momo';
 
-// Parser reasons are internal. The stored code is a contract review_reason.
-function reviewCode(reason: Extract<ParseResult, { status: 'review' }>['reason']) {
-  if (reason === 'sender' || reason === 'template') return 'no_template';
-  if (reason === 'excluded') return 'non_payment';
-  if (reason === 'ambiguous') return 'ambiguous_field';
-  return 'missing_required_field';
-}
-
-async function fallbackCategory(tx: Tx, owner: string, income: boolean) {
-  const preferred = income ? 'uncategorized-income' : 'uncategorized';
-  const [found] = await tx.select({ id: categories.id }).from(categories).where(and(
-    eq(categories.userId, owner), eq(categories.income, income), isNull(categories.deletedAt),
-    eq(categories.name, 'Uncategorized'),
-  )).orderBy(sql`${categories.id} <> ${preferred}`, categories.id).limit(1);
-  if (found) return found.id;
-  // Renamed or deleted by the owner. Add a new one instead of reviving that row.
+// Covers a category the owner renamed or deleted. Adds a new one instead of
+// reviving that row.
+async function createUncategorized(tx: Tx, owner: string, income: boolean) {
   const [row] = await tx.insert(categories).values({
     userId: owner, id: randomUUID(), name: 'Uncategorized', income,
   }).returning();
@@ -65,10 +51,8 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
       if (!held) return null;
       const [source] = await tx.select({
         receipt: smsReceipts, sender: smsDevices.allowedSource, walletId: smsDevices.walletId,
-        currency: wallets.currency, walletDeleted: wallets.deletedAt,
       }).from(smsReceipts)
         .innerJoin(smsDevices, and(eq(smsDevices.userId, smsReceipts.userId), eq(smsDevices.id, smsReceipts.deviceId)))
-        .innerJoin(wallets, and(eq(wallets.userId, smsDevices.userId), eq(wallets.id, smsDevices.walletId)))
         .where(and(eq(smsReceipts.userId, owner), eq(smsReceipts.id, receiptId)));
 
       async function finish(state: Outcome, errorCode: string | null = null) {
@@ -88,32 +72,43 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
 
       const message = cipher.open(owner, receiptId, source.receipt);
       if (message === null) return finish('needs_review', 'body_expired');
-      const result = parsePayment({ sender: source.sender, message });
-      if (result.status === 'review') return finish('needs_review', reviewCode(result.reason));
-      const { payment } = result;
-      if (source.walletDeleted) return finish('needs_review', 'wallet_mismatch');
-      if (source.currency !== payment.currency) return finish('needs_review', 'currency_mismatch');
+      const { result, facts, label } = await evaluateLive(tx, owner, {
+        sender: source.sender, message, received_at: source.receipt.receivedAt.toISOString(),
+      }, source.walletId);
+      if (!facts) return finish('needs_review', result.review_reason);
+      if (facts.wallet_id !== source.walletId) return finish('needs_review', 'wallet_mismatch');
 
+      const { provider, reference } = facts;
+      const event = cipher.fingerprint('event', provider, message);
+      if (reference === null) {
+        // Identical text without a provider reference may still be a second,
+        // real payment, so only the owner can decide.
+        const [repeat] = await tx.select({ id: smsDeduplication.id }).from(smsDeduplication).where(and(
+          eq(smsDeduplication.userId, owner), eq(smsDeduplication.walletId, source.walletId),
+          eq(smsDeduplication.eventFingerprint, event)));
+        if (repeat) return finish('needs_review', 'possible_duplicate');
+      }
       const [marker] = await tx.insert(smsDeduplication).values({
-        userId: owner, id: randomUUID(), receiptId, walletId: source.walletId, provider,
-        eventFingerprint: cipher.fingerprint('event', provider, message),
-        providerReferenceHash: cipher.fingerprint('reference', provider, payment.reference),
-        reliableProviderReference: true, disposition: 'posted',
+        userId: owner, id: randomUUID(), receiptId, walletId: source.walletId, provider, eventFingerprint: event,
+        providerReferenceHash: reference === null ? null : cipher.fingerprint('reference', provider, reference),
+        reliableProviderReference: reference !== null, disposition: 'posted',
       }).onConflictDoNothing().returning({ id: smsDeduplication.id });
       if (!marker) return finish('duplicate');
 
-      const income = payment.direction === 'income';
-      const categoryId = await fallbackCategory(tx, owner, income);
-      const row = await saveTransaction(tx, owner, randomUUID(), {
-        wallet_id: source.walletId, category_id: categoryId, title: payment.title,
-        amount: payment.amount, currency: payment.currency, income, occurred_at: payment.occurredAt,
-      }, undefined, { fee: payment.fee, needsReview: true });
+      const { fee, needs_review: needsReview, ...proposed } = result.proposed_transaction;
+      const [known] = await tx.select({ id: categories.id }).from(categories).where(and(
+        eq(categories.userId, owner), eq(categories.id, proposed.category_id), isNull(categories.deletedAt)));
+      const categoryId = known?.id ?? await createUncategorized(tx, owner, proposed.income);
+      const row = await saveTransaction(tx, owner, randomUUID(), { ...proposed, category_id: categoryId },
+        undefined, { fee, needsReview });
       await appendChange(tx, owner, 'transaction', row);
       await tx.insert(smsImportLinks).values({
         userId: owner, receiptId, transactionId: row.id,
+        // The built-in format has no stored version to link to.
+        ...(result.template_id === builtInId ? {} :
+          { templateId: result.template_id, templateVersion: result.template_version }),
         matchedReason: {
-          template: result.template, warnings: [...result.warnings, 'uncategorized'],
-          strategy: 'fallback', category_id: categoryId, needs_review: true, condition_results: [],
+          ...result.matched_reason, category_id: categoryId, template: label, warnings: result.warnings,
         },
       });
       const [provenance] = await listImports(tx, owner, row.id);

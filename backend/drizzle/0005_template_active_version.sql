@@ -1,0 +1,2 @@
+ALTER TABLE "sms_templates" ADD COLUMN "active_version" integer;--> statement-breakpoint
+ALTER TABLE "sms_templates" ADD CONSTRAINT "sms_template_active_version" CHECK ("sms_templates"."active_version" > 0);

@@ -36,6 +36,13 @@
       "when": 1797197966190,
       "tag": "0004_hosted_mappings",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797449253456,
+      "tag": "0005_template_active_version",
+      "breakpoints": true
     }
   ]
 }

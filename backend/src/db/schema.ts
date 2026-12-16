@@ -545,9 +545,12 @@ export const smsTemplates = pgTable('sms_templates', {
   income: boolean().notNull(),
   enabled: boolean().notNull().default(true),
   priority: integer().notNull().default(0),
+  // Null until the first publish. Rollback selects an earlier version.
+  activeVersion: integer('active_version'),
   ...timestamps(),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),
+  check('sms_template_active_version', sql`${t.activeVersion} > 0`),
   foreignKey({ columns: [t.userId, t.walletId], foreignColumns: [wallets.userId, wallets.id],
     name: 'sms_template_own_wallet' }),
   foreignKey({ columns: [t.userId, t.fallbackCategoryId, t.income],
