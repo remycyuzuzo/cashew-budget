@@ -77,14 +77,15 @@ try { node qa/hosted-recovery.mjs after-restart } finally {
 }
 ```
 
-## Two browser profiles and device tokens
+## Browser profiles, device tokens and SMS
 
-With the same terminal variables and fresh accounts, set `$env:CASHEW_QA_API_ORIGIN = 'http://127.0.0.1:3000'` and run either script. Run them before removing the passwords.
+With the same terminal variables and fresh accounts, set `$env:CASHEW_QA_API_ORIGIN = 'http://127.0.0.1:3000'` and run any script below. Run them before removing the passwords.
 
 | Script | What it checks |
 |---|---|
 | `node qa/two-profiles.mjs` | Opens two temporary Chrome profiles. Old mode URLs show sign-in and leave a stand-in legacy IndexedDB database alone. An added expense reaches the other profile. A stale edit keeps its draft and asks for review. Clearing site data affects one profile, and signing in recovers the total. The second account sees only its own wallet. |
 | `node qa/device-rejections.mjs` | Phone tokens can submit an SMS and nothing else. Bad credentials, wrong sources, budget reads, cross-site issuance and another account's revocation are refused. Expiry needs a changed clock, so `backend/tests/auth-devices.test.ts` covers it. |
+| `node qa/closed-app-sms.mjs` | Submits a payment as the Shortcut would while the browser is closed. It appears once as an expense of 1,000 RWF, keeps a category corrected in the app, and ignores replays. The local stack has no queue, so recovery is tested and the hosted queue callback is not. Set `CASHEW_QA_CRON_SECRET` to the API's `CRON_SECRET` and use a new first account. |
 
 Set `CASHEW_QA_BROWSER_2` to the full path of `msedge.exe` to use Edge as the second profile. The first account must start at zero RWF. The API allows eight sign-ins per account in five minutes, so running every script in a row can return 429.
 
