@@ -108,6 +108,20 @@
         "needs_review": true,
         "fee": "0"
       }
+    ],
+    "sms_imports": [
+      {
+        "id": "tx-one",
+        "version": "1",
+        "receipt_id": "00000000-0000-4000-8000-000000000001",
+        "sender": "MoMo",
+        "received_at": "2026-12-10T15:20:00.000Z",
+        "template": "momo-payment-v1",
+        "strategy": "fallback",
+        "contact_id": null,
+        "rule_id": null,
+        "rule_version": null
+      }
     ]
   },
   "changes": {

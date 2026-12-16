@@ -1,7 +1,9 @@
 import { and, eq, gt, lte } from 'drizzle-orm';
 import type { Database } from '../db/client';
 import { categories, changes, user, wallets } from '../db/schema';
-import { appendChange, categoryDto, changeDto, LedgerError, listRows, lockOwner, walletDto } from './ledger';
+import {
+  appendChange, categoryDto, changeDto, LedgerError, listImports, listRows, lockOwner, walletDto,
+} from './ledger';
 
 // The same account lock guards all writers and the first snapshot.
 // A nonzero cursor means this account already has history, including deletions.
@@ -25,6 +27,7 @@ export async function bootstrap(db: Database, owner: string) {
       wallets: await listRows(tx, owner, 'wallet'),
       categories: await listRows(tx, owner, 'category'),
       transactions: await listRows(tx, owner, 'transaction'),
+      sms_imports: await listImports(tx, owner),
     };
   });
 }

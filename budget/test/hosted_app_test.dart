@@ -125,7 +125,10 @@ void main() {
       if (r.url.path.endsWith('/bootstrap'))
         return ok({
           ...fixtures['bootstrap'] as Json,
-          if (account == 'b@example.invalid') 'transactions': []
+          if (account == 'b@example.invalid') ...{
+            'transactions': [],
+            'sms_imports': []
+          }
         });
       throw StateError('Unexpected request');
     });

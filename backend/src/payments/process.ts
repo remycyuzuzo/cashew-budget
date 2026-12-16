@@ -4,7 +4,7 @@ import type { Database } from '../db/client';
 import {
   categories, pendingJobs, smsDeduplication, smsDevices, smsImportLinks, smsReceipts, wallets,
 } from '../db/schema';
-import { appendChange, categoryDto, lockOwner, saveTransaction } from '../ledger/ledger';
+import { appendChange, categoryDto, listImports, lockOwner, saveTransaction } from '../ledger/ledger';
 import type { InboxCipher } from './inbox';
 import { parsePayment, type ParseResult } from './parse';
 
@@ -116,6 +116,8 @@ export function createProcessor(db: Database, cipher: InboxCipher) {
           strategy: 'fallback', category_id: categoryId, needs_review: true, condition_results: [],
         },
       });
+      const [provenance] = await listImports(tx, owner, row.id);
+      await appendChange(tx, owner, 'sms_import', provenance);
       return finish('posted');
     });
   }

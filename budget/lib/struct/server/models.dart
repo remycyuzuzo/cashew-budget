@@ -72,7 +72,18 @@ class Money {
   }
 }
 
-enum RecordKind { wallet, category, transaction }
+enum RecordKind {
+  wallet('wallet'),
+  category('category'),
+  transaction('transaction'),
+  smsImport('sms_import');
+
+  final String wire;
+  const RecordKind(this.wire);
+  static RecordKind parse(Object? wire) =>
+      values.firstWhere((kind) => kind.wire == wire,
+          orElse: () => throw const FormatException('Unknown entity'));
+}
 
 abstract class ServerRecord {
   final String id, version;
@@ -89,6 +100,8 @@ abstract class ServerRecord {
         return ServerCategory(json);
       case RecordKind.transaction:
         return ServerTransaction(json);
+      case RecordKind.smsImport:
+        return SmsImport(json);
     }
   }
 }
@@ -174,12 +187,48 @@ class ServerTransaction extends ServerRecord {
       };
 }
 
+// Where an automated transaction came from. It has the transaction's ID and is
+// stored beside it, so transaction records keep their existing shape.
+class SmsImport extends ServerRecord {
+  final String receiptId, sender, strategy;
+  final String? template, contactId, ruleId;
+  final int? ruleVersion;
+  final String receivedAt;
+  SmsImport(Json json)
+      : receiptId = _id(json, 'receipt_id'),
+        sender = field<String>(json, 'sender'),
+        strategy = field<String>(json, 'strategy'),
+        template = field<String?>(json, 'template'),
+        contactId = field<String?>(json, 'contact_id'),
+        ruleId = field<String?>(json, 'rule_id'),
+        ruleVersion = field<int?>(json, 'rule_version'),
+        receivedAt = field<String>(json, 'received_at'),
+        super(json);
+  @override
+  RecordKind get kind => RecordKind.smsImport;
+  @override
+  Json toJson() => {
+        'id': id,
+        'version': version,
+        'receipt_id': receiptId,
+        'sender': sender,
+        'received_at': receivedAt,
+        'template': template,
+        'strategy': strategy,
+        'contact_id': contactId,
+        'rule_id': ruleId,
+        'rule_version': ruleVersion,
+      };
+}
+
 class BudgetSnapshot {
   final String cursor;
   final List<ServerWallet> wallets;
   final List<ServerCategory> categories;
   final List<ServerTransaction> transactions;
-  BudgetSnapshot(this.cursor, this.wallets, this.categories, this.transactions);
+  final Map<String, SmsImport> imports; // By transaction ID.
+  BudgetSnapshot(this.cursor, this.wallets, this.categories, this.transactions,
+      this.imports);
   factory BudgetSnapshot.fromJson(Json json) => BudgetSnapshot(
         revision(json, 'cursor', allowZero: true),
         field<List>(json, 'wallets')
@@ -194,6 +243,10 @@ class BudgetSnapshot {
             .cast<Json>()
             .map(ServerTransaction.new)
             .toList(),
+        {
+          for (final row in field<List>(json, 'sms_imports').cast<Json>())
+            row['id'] as String: SmsImport(row)
+        },
       );
 }
 
@@ -203,8 +256,7 @@ class BudgetChange {
   final ServerRecord? record;
   BudgetChange._(this.kind, this.id, this.version, this.record);
   factory BudgetChange.fromJson(Json json) {
-    final kind = RecordKind.values.firstWhere((e) => e.name == json['entity'],
-        orElse: () => throw const FormatException('Unknown entity'));
+    final kind = RecordKind.parse(json['entity']);
     final id = _id(json, 'id'), version = revision(json, 'version');
     if (json['op'] == 'delete' && !json.containsKey('record'))
       return BudgetChange._(kind, id, version, null);

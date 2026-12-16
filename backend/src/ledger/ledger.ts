@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client';
-import { categories, changes, operations, transactions, user, wallets } from '../db/schema';
+import {
+  categories, changes, operations, smsDevices, smsImportLinks, smsReceipts, transactions, user, wallets,
+} from '../db/schema';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Reader = Database | Tx;
@@ -10,6 +12,7 @@ export const resources = { wallets: 'wallet', categories: 'category', transactio
 export type Resource = keyof typeof resources;
 export type Entity = (typeof resources)[Resource];
 export type LedgerRecord = ReturnType<typeof walletDto | typeof categoryDto | typeof transactionDto>;
+type SyncRecord = LedgerRecord | Awaited<ReturnType<typeof listImports>>[number];
 export class LedgerError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
@@ -46,6 +49,30 @@ export function transactionDto(row: typeof transactions.$inferSelect) {
     source: row.source, needs_review: row.needsReview, fee: row.fee,
   };
 }
+// How an automated transaction was created. It shares the transaction's ID and
+// never changes, so later edits and recategorization leave it intact. Clients
+// drop it together with the transaction; no separate deletion is sent.
+export async function listImports(db: Reader, owner: string, transactionId?: string) {
+  const rows = await db.select({
+    link: smsImportLinks, receivedAt: smsReceipts.receivedAt, sender: smsDevices.allowedSource,
+  }).from(smsImportLinks)
+    .innerJoin(transactions, and(eq(transactions.userId, smsImportLinks.userId),
+      eq(transactions.id, smsImportLinks.transactionId), isNull(transactions.deletedAt)))
+    .innerJoin(smsReceipts, and(eq(smsReceipts.userId, smsImportLinks.userId), eq(smsReceipts.id, smsImportLinks.receiptId)))
+    .innerJoin(smsDevices, and(eq(smsDevices.userId, smsReceipts.userId), eq(smsDevices.id, smsReceipts.deviceId)))
+    .where(and(eq(smsImportLinks.userId, owner),
+      transactionId === undefined ? undefined : eq(smsImportLinks.transactionId, transactionId)))
+    .orderBy(smsImportLinks.transactionId);
+  return rows.map(({ link, receivedAt, sender }) => {
+    const reason = link.matchedReason as { template?: string; strategy?: string };
+    return {
+      id: link.transactionId, version: '1', receipt_id: link.receiptId, sender,
+      received_at: receivedAt.toISOString(), template: reason.template ?? null,
+      strategy: reason.strategy ?? 'fallback', contact_id: link.contactId,
+      rule_id: link.ruleId, rule_version: link.ruleVersion === null ? null : Number(link.ruleVersion),
+    };
+  });
+}
 type Table = typeof wallets | typeof categories | typeof transactions;
 const active = (table: Table, owner: string, id?: string) => and(
   eq(table.userId, owner), isNull(table.deletedAt), id === undefined ? undefined : eq(table.id, id),
@@ -65,7 +92,9 @@ export async function lockOwner(tx: Tx, owner: string) {
   return row.cursor;
 }
 
-export async function appendChange(tx: Tx, owner: string, entity: Entity, row: LedgerRecord, deleted = false) {
+export async function appendChange(
+  tx: Tx, owner: string, entity: Entity | 'sms_import', row: SyncRecord, deleted = false,
+) {
   const [revision] = await tx.update(user).set({ cursor: sql`${user.cursor} + 1` })
     .where(eq(user.id, owner)).returning({ cursor: user.cursor });
   const [change] = await tx.insert(changes).values({

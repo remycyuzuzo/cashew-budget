@@ -10,7 +10,7 @@ import {
   changes, loginAttempts, pendingJobs, smsDeduplication, smsImportLinks, smsReceipts, transactions, user,
 } from '../src/db/schema';
 import { listRows, mutate } from '../src/ledger/ledger';
-import { bootstrap } from '../src/ledger/sync';
+import { bootstrap, changesAfter } from '../src/ledger/sync';
 import { createInbox, createInboxCipher } from '../src/payments/inbox';
 import { createJobs } from '../src/payments/jobs';
 import { createProcessor } from '../src/payments/process';
@@ -78,7 +78,17 @@ test('a stored SMS becomes exactly one correctable expense',
         title: 'Sample Shop 1234567', note: '', amount: '-1000', currency: 'RWF', income: false,
         paid: true, occurred_at: '2026-12-10T15:19:31.000Z', source: 'sms', needs_review: true, fee: '0',
       });
-      assert.equal(await cursor(), before + 1);
+      assert.equal(await cursor(), before + 2);
+      const provenance = {
+        id: row.id, version: '1', receipt_id: first, sender: 'MoMo', received_at: '2026-12-10T15:20:00.000Z',
+        template: 'momo-payment-v1', strategy: 'fallback', contact_id: null, rule_id: null, rule_version: null,
+      };
+      const page = await changesAfter(db, owner, String(before));
+      assert.deepEqual(page.changes, [
+        { op: 'upsert', entity: 'transaction', id: row.id, version: '1', record: row },
+        { op: 'upsert', entity: 'sms_import', id: row.id, version: '1', record: provenance },
+      ]);
+      assert.deepEqual((await bootstrap(db, owner)).sms_imports, [provenance]);
       const posted = await receipt(first);
       assert.deepEqual([posted.state, posted.bodyCiphertext], ['posted', null]);
       const [link] = await db.select().from(smsImportLinks).where(eq(smsImportLinks.userId, owner));
@@ -100,10 +110,12 @@ test('a stored SMS becomes exactly one correctable expense',
       assert.ok('amount' in corrected);
       assert.deepEqual([corrected.category_id, corrected.needs_review, corrected.source, corrected.version],
         [groceries, false, 'sms', '2']);
+      assert.deepEqual((await bootstrap(db, owner)).sms_imports, [provenance], 'A correction keeps its origin');
       await mutate(db, owner, 'transaction', 'DELETE', row.id,
         { operation_id: randomUUID(), expected_version: '2' });
       assert.equal(await run(await deliver()), 'duplicate');
       assert.equal((await ledger()).length, 0);
+      assert.deepEqual((await bootstrap(db, owner)).sms_imports, []);
 
       // Anything uncertain waits for review without touching totals.
       const settled = await cursor();

@@ -30,7 +30,7 @@ class HostedCache extends GeneratedDatabase {
 
   Future<void> _put(ServerRecord r) => customStatement(
       'INSERT OR REPLACE INTO records(kind,id,body) VALUES (?,?,?)',
-      [r.kind.name, r.id, jsonEncode(r.toJson())]);
+      [r.kind.wire, r.id, jsonEncode(r.toJson())]);
 
   Future<void> replace(BudgetSnapshot data) => transaction(() async {
         await cursor();
@@ -39,7 +39,8 @@ class HostedCache extends GeneratedDatabase {
         for (final r in [
           ...data.wallets,
           ...data.categories,
-          ...data.transactions
+          ...data.transactions,
+          ...data.imports.values
         ]) {
           if (!seen.add((r.kind, r.id)))
             throw const FormatException('Duplicate snapshot record');
@@ -61,7 +62,10 @@ class HostedCache extends GeneratedDatabase {
           final record = change.record;
           if (record == null) {
             await customStatement('DELETE FROM records WHERE kind=? AND id=?',
-                [change.kind.name, change.id]);
+                [change.kind.wire, change.id]);
+            if (change.kind == RecordKind.transaction)
+              await customStatement('DELETE FROM records WHERE kind=? AND id=?',
+                  [RecordKind.smsImport.wire, change.id]);
           } else {
             await _put(record);
           }
@@ -76,23 +80,26 @@ class HostedCache extends GeneratedDatabase {
     if (current == null) throw StateError('Budget has not been downloaded');
     final wallets = <ServerWallet>[],
         categories = <ServerCategory>[],
-        entries = <ServerTransaction>[];
+        entries = <ServerTransaction>[],
+        imports = <String, SmsImport>{};
     for (final row
         in await customSelect('SELECT kind,body FROM records ORDER BY id')
             .get()) {
       final json = jsonDecode(row.read<String>('body')) as Json;
-      switch (row.read<String>('kind')) {
-        case 'wallet':
+      switch (RecordKind.parse(row.read<String>('kind'))) {
+        case RecordKind.wallet:
           wallets.add(ServerWallet(json));
           break;
-        case 'category':
+        case RecordKind.category:
           categories.add(ServerCategory(json));
           break;
-        case 'transaction':
+        case RecordKind.transaction:
           entries.add(ServerTransaction(json));
           break;
-        default:
-          throw const FormatException('Unknown cached record');
+        case RecordKind.smsImport:
+          final origin = SmsImport(json);
+          imports[origin.id] = origin;
+          break;
       }
     }
     final walletIds = {for (final w in wallets) w.id: w.currency};
@@ -107,6 +114,9 @@ class HostedCache extends GeneratedDatabase {
       final byTime = b.occurredAt.compareTo(a.occurredAt);
       return byTime == 0 ? a.id.compareTo(b.id) : byTime;
     });
-    return BudgetSnapshot(current, wallets, categories, entries);
+    final transactionIds = {for (final t in entries) t.id};
+    if (!transactionIds.containsAll(imports.keys))
+      throw const FormatException('Invalid import reference');
+    return BudgetSnapshot(current, wallets, categories, entries, imports);
   }
 }

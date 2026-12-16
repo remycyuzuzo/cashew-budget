@@ -72,6 +72,77 @@ void main() {
     expect(await a.cursor(), '4');
     expect(await b.cursor(), isNull);
   });
+  test('replayed pages keep import links, corrections and manual records',
+      () async {
+    final cache = HostedCache(owner.id, NativeDatabase.memory());
+    addTearDown(cache.close);
+    final automated = fixtures['transaction'] as Json;
+    final origin = (fixtures['bootstrap']['sms_imports'] as List).single;
+    final manual = {
+      ...automated,
+      'id': 'manual',
+      'source': 'manual',
+      'needs_review': false,
+      'fee': null
+    };
+    Json upsert(String entity, Json record) => {
+          'op': 'upsert',
+          'entity': entity,
+          'id': record['id'],
+          'version': record['version'],
+          'record': record
+        };
+    ChangePage page(String cursor, List<Json> changes) => ChangePage.fromJson(
+        {'cursor': cursor, 'has_more': false, 'changes': changes});
+    await cache.replace(BudgetSnapshot.fromJson({
+      ...fixtures['bootstrap'] as Json,
+      'transactions': [manual],
+      'sms_imports': []
+    }));
+    await cache.apply(
+        '3',
+        page('5',
+            [upsert('transaction', automated), upsert('sms_import', origin)]));
+    await cache.apply(
+        '5',
+        page('7', [
+          upsert('category',
+              {'id': 'food', 'version': '1', 'name': 'Food', 'income': false}),
+          upsert('transaction', {
+            ...automated,
+            'version': '2',
+            'category_id': 'food',
+            'needs_review': false
+          }),
+        ]));
+    final data = await cache.snapshot();
+    expect(data.imports['tx-one']!.toJson(), origin);
+    final rows = {for (final t in data.transactions) t.id: t};
+    expect(rows['tx-one']!.categoryId, 'food');
+    expect(rows['tx-one']!.source, 'sms');
+    expect(rows['manual']!.toJson(), manual);
+
+    await expectLater(
+        cache.apply(
+            '7',
+            page('8', [
+              upsert('sms_import', {...origin, 'id': 'missing'})
+            ])),
+        throwsFormatException);
+    await cache.apply(
+        '7',
+        page('8', [
+          {
+            'op': 'delete',
+            'entity': 'transaction',
+            'id': 'tx-one',
+            'version': '3'
+          }
+        ]));
+    final after = await cache.snapshot();
+    expect(after.imports, isEmpty);
+    expect(after.transactions.single.id, 'manual');
+  });
   test('invalid page rolls back both rows and cursor, even after reopening',
       () async {
     final scratch = Directory.systemTemp.createTempSync('cashew-sync-');

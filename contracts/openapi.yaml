@@ -430,6 +430,24 @@ components:
         - if: { properties: { income: { const: true } } }
           then: { properties: { amount: { pattern: '^[0-9]' } } }
           else: { properties: { amount: { pattern: '^-' } } }
+    SmsImport:
+      description: |
+        Immutable origin of an automated transaction, sent after it and with
+        the same ID. Remove it when that transaction is deleted.
+      type: object
+      additionalProperties: false
+      required: [id, version, receipt_id, sender, received_at, template, strategy, contact_id, rule_id, rule_version]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        receipt_id: { type: string, format: uuid }
+        sender: { type: string, minLength: 1, maxLength: 80 }
+        received_at: { type: string, format: date-time }
+        template: { type: [string, 'null'] }
+        strategy: { $ref: '#/components/schemas/MatchedReason/properties/strategy' }
+        contact_id: { type: [string, 'null'] }
+        rule_id: { type: [string, 'null'] }
+        rule_version: { type: [integer, 'null'], minimum: 1 }
     Utf8Span:
       description: |
         Half-open byte offsets into the UTF-8 encoding of the exact submitted
@@ -742,19 +760,20 @@ components:
     Bootstrap:
       type: object
       additionalProperties: false
-      required: [wallets, categories, transactions, cursor]
+      required: [wallets, categories, transactions, sms_imports, cursor]
       properties:
         cursor: { $ref: '#/components/schemas/Cursor' }
         wallets: { type: array, items: { $ref: '#/components/schemas/Wallet' } }
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         transactions: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
+        sms_imports: { type: array, items: { $ref: '#/components/schemas/SmsImport' } }
     Change:
       type: object
       additionalProperties: false
       required: [op, entity, id, version]
       properties:
         op: { type: string, enum: [upsert, delete] }
-        entity: { type: string, enum: [wallet, category, transaction] }
+        entity: { type: string, enum: [wallet, category, transaction, sms_import] }
         id: { $ref: '#/components/schemas/Id' }
         version: { $ref: '#/components/schemas/Version' }
         record: { type: object }
@@ -772,6 +791,9 @@ components:
           - properties:
               entity: { const: transaction }
               record: { $ref: '#/components/schemas/Transaction' }
+          - properties:
+              entity: { const: sms_import }
+              record: { $ref: '#/components/schemas/SmsImport' }
     Changes:
       type: object
       additionalProperties: false
