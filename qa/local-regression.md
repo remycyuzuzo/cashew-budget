@@ -77,4 +77,15 @@ try { node qa/hosted-recovery.mjs after-restart } finally {
 }
 ```
 
-For the browser check, use two disposable profiles. Open the same expense in both, edit it in one, and verify the other preserves its draft and prompts for review. After signing in to a different account, verify its own wallet total. Clear site data only in the disposable profile and sign back into the first account to recover the saved total. The task checkpoint distinguishes browser observations from the HTTP restart test.
+## Two browser profiles and device tokens
+
+With the same terminal variables and fresh accounts, set `$env:CASHEW_QA_API_ORIGIN = 'http://127.0.0.1:3000'` and run either script. Run them before removing the passwords.
+
+| Script | What it checks |
+|---|---|
+| `node qa/two-profiles.mjs` | Opens two temporary Chrome profiles. Old mode URLs show sign-in and leave a stand-in legacy IndexedDB database alone. An added expense reaches the other profile. A stale edit keeps its draft and asks for review. Clearing site data affects one profile, and signing in recovers the total. The second account sees only its own wallet. |
+| `node qa/device-rejections.mjs` | Phone tokens can submit an SMS and nothing else. Bad credentials, wrong sources, budget reads, cross-site issuance and another account's revocation are refused. Expiry needs a changed clock, so `backend/tests/auth-devices.test.ts` covers it. |
+
+Set `CASHEW_QA_BROWSER_2` to the full path of `msedge.exe` to use Edge as the second profile. The first account must start at zero RWF. The API allows eight sign-ins per account in five minutes, so running every script in a row can return 429.
+
+Safari is not covered. On a real iPhone, using the deployed HTTPS address, sign in, add and edit an expense, close Safari, reopen it, then clear that site's data and sign in again. The total must match at each step.
