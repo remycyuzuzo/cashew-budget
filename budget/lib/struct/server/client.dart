@@ -37,12 +37,14 @@ class BudgetApi {
 
   Future<Json> _request(String method, String path,
       {Json? body, String? owner}) async {
-    final json = await _send(method, path, body: body, owner: owner);
+    final json = await send(method, path, body: body, owner: owner);
     if (json is! Json) throw const FormatException('Expected API JSON');
     return json;
   }
 
-  Future<dynamic> _send(String method, String path,
+  /// Sends an authenticated request and returns the decoded JSON. Public for
+  /// feature clients, such as the message format editor.
+  Future<dynamic> send(String method, String path,
       {Json? body, String? owner}) async {
     final request = http.Request(method, origin.resolve(path))
       ..headers['Accept'] = 'application/json';
@@ -116,7 +118,7 @@ class BudgetApi {
   }
 
   Future<List<SmsDevice>> devices(String owner) async {
-    final rows = await _send('GET', '/api/v1/devices', owner: owner);
+    final rows = await send('GET', '/api/v1/devices', owner: owner);
     if (rows is! List) throw const FormatException('Expected API JSON');
     return rows.cast<Json>().map(SmsDevice.fromJson).toList();
   }
