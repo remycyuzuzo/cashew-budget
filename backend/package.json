@@ -15,6 +15,7 @@
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "contracts": "tsx --test tests/contracts.test.ts",
     "db:generate": "drizzle-kit generate",
+    "db:check": "node scripts/schema-drift.mjs",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "account": "tsx --env-file-if-exists=.env.local scripts/account.ts"
   },
