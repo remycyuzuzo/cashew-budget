@@ -48,3 +48,15 @@ test('routes phone management but not phone intake through the browser origin',a
   assert.equal((await call('GET','/api/v1/devices/'+id)).status,405);
   assert.equal((await call('POST','/api/v1/sms')).status,404);
 });
+test('routes every ledger resource and grouped write',async () => {
+  const call = (method,path)=>handle(new Request(origin+path,{method,headers:{Origin:origin}}),env,()=>Response.json([]));
+  const id = '00000000-0000-4000-8000-000000000001';
+  for(const [method,path] of [['POST','/api/v1/budgets'],['PATCH','/api/v1/objectives/'+id],['DELETE','/api/v1/recurrences/'+id],
+      ['GET','/api/v1/category-limits'],['PATCH','/api/v1/transactions/'+id+'%3A%3Apredict%3A%3A1'],['POST','/api/v1/batch'],
+      ['POST','/api/v1/corrections'],['POST','/api/v1/transfers'],['DELETE','/api/v1/transfers/'+id],
+      ['GET','/api/v1/settings'],['PUT','/api/v1/settings/theme']]) {
+    assert.equal((await call(method,path)).status,200,path);
+  }
+  assert.equal((await call('GET','/api/v1/batch')).status,405);
+  assert.equal((await call('GET','/api/v1/budgets/a%2Fb')).status,404);
+});

@@ -1,9 +1,10 @@
 import { and, eq, gt, lte } from 'drizzle-orm';
 import type { Database } from '../db/client';
 import { categories, changes, user, wallets } from '../db/schema';
-import {
-  appendChange, categoryDto, changeDto, LedgerError, listImports, listRows, lockOwner, walletDto,
-} from './ledger';
+import { changeDto } from './commands';
+import { recordDto } from './entities';
+import { appendChange, categoryDto, LedgerError, listImports, listRows, lockOwner } from './ledger';
+import { listSettings } from './settings';
 
 // The same account lock guards all writers and the first snapshot.
 // A nonzero cursor means this account already has history, including deletions.
@@ -14,7 +15,7 @@ export async function bootstrap(db: Database, owner: string) {
       const [wallet] = await tx.insert(wallets).values({
         userId: owner, id: '0', name: 'MoMo', currency: 'RWF',
       }).returning();
-      await appendChange(tx, owner, 'wallet', walletDto(wallet));
+      await appendChange(tx, owner, 'wallet', recordDto(wallets, wallet));
       for (const income of [false, true]) {
         const [category] = await tx.insert(categories).values({
           userId: owner, id: income ? 'uncategorized-income' : 'uncategorized', name: 'Uncategorized', income,
@@ -28,6 +29,13 @@ export async function bootstrap(db: Database, owner: string) {
       categories: await listRows(tx, owner, 'category'),
       transactions: await listRows(tx, owner, 'transaction'),
       sms_imports: await listImports(tx, owner),
+      objectives: await listRows(tx, owner, 'objective'),
+      budgets: await listRows(tx, owner, 'budget'),
+      category_limits: await listRows(tx, owner, 'category_limit'),
+      associated_titles: await listRows(tx, owner, 'associated_title'),
+      recurrences: await listRows(tx, owner, 'recurrence'),
+      scanner_drafts: await listRows(tx, owner, 'scanner_draft'),
+      settings: await listSettings(tx, owner),
     };
   });
 }

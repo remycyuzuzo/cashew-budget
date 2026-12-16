@@ -55,11 +55,15 @@ The API health route is [http://localhost:3000/api/health](http://localhost:3000
 | `GET /api/v1/me` | Identity and timezone from the cookie, or 401 after revocation or expiry |
 | `POST /api/auth/sign-out` | Revoke the current session |
 | `POST /api/auth/revoke-other-sessions` | Keep this session and sign out the rest. Requires sign-in within five minutes. |
-| `GET /api/v1/{resource}` | List active wallets, categories or transactions scoped to the signed-in user |
+| `GET /api/v1/{resource}` | List active records of the signed-in user. Resources are wallets, categories, transactions, objectives, budgets, category-limits, associated-titles, recurrences and scanner-drafts. |
 | `GET /api/v1/{resource}/{id}` | Read a single record |
 | `POST /api/v1/{resource}` | Create with a new operation UUID and a record |
 | `PATCH /api/v1/{resource}/{id}` | Edit supplied fields using an operation UUID and expected version |
 | `DELETE /api/v1/{resource}/{id}` | Soft delete using an operation UUID and expected version. Parent records still in use return 409. |
+| `POST /api/v1/batch` | Up to 100 creates, updates and deletes that commit together or not at all. A create may supply its own UUID so later commands can refer to it. |
+| `POST`, `PATCH`, `DELETE /api/v1/transfers` | Write both sides of a transfer between wallets of one currency. A single side cannot be edited through transactions. |
+| `POST /api/v1/corrections` | State a wallet's real balance. The server records the difference under Balance Correction. |
+| `GET /api/v1/settings`, `PUT /api/v1/settings/{key}` | Portable preferences. The last write wins. |
 | `GET /api/v1/bootstrap` | Consistent snapshot plus a cursor. A new account with no ledger history gets wallet 0 in RWF and two Uncategorized categories. |
 | `GET /api/v1/changes?after=3&limit=100` | Ordered upserts and deletions since the last applied cursor. Apply each page and its cursor together. Repeat while has_more is true. A 410 requires a fresh snapshot. |
 | `GET`, `POST`, `DELETE /api/v1/devices` | List, issue or revoke phone credentials. Issuing requires a sign-in within five minutes and shows the token once. |

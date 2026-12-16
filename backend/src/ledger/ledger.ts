@@ -1,54 +1,49 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Database } from '../db/client';
+import { categories, smsDevices, smsImportLinks, smsReceipts, transactions } from '../db/schema';
 import {
-  categories, changes, operations, smsDevices, smsImportLinks, smsReceipts, transactions, user, wallets,
-} from '../db/schema';
+  appendChange, currency, instant, invalid, isZero, money, recordId, wholeFrancs,
+  type Reader, type Row, type Tx, type Values,
+} from './core';
+import { checkSubcategory, listRecords, recordDto, referenced, type Entity } from './entities';
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
-type Reader = Database | Tx;
-export const resources = { wallets: 'wallet', categories: 'category', transactions: 'transaction' } as const;
-export type Resource = keyof typeof resources;
-export type Entity = (typeof resources)[Resource];
-export type LedgerRecord = ReturnType<typeof walletDto | typeof categoryDto | typeof transactionDto>;
-type SyncRecord = LedgerRecord | Awaited<ReturnType<typeof listImports>>[number];
-export class LedgerError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
-}
-export const recordId = z.string().min(1).max(128);
-const currency = z.enum(['RWF', 'USD', 'KES']);
-const name = z.string().trim().min(1).max(250);
-const walletDraft = z.strictObject({ name, currency });
-const categoryDraft = z.strictObject({ name, income: z.boolean() });
+export { appendChange, LedgerError, lockOwner, recordId } from './core';
+export { mutate } from './commands';
+export { resources, type Entity, type Resource } from './entities';
+
+const link = recordId.nullable().default(null);
 const transactionDraft = z.strictObject({
   wallet_id: recordId, category_id: recordId, currency, income: z.boolean(),
   title: z.string().trim().max(250), note: z.string().max(500).default(''),
-  amount: z.string().regex(/^-?(0|[1-9]\d{0,17})(\.\d{1,2})?$/),
-  occurred_at: z.iso.datetime({ offset: true }).refine(v => Number.isFinite(Date.parse(v))),
-  paid: z.boolean().default(true),
+  amount: money, occurred_at: instant, paid: z.boolean().default(true),
+  subcategory_id: link, objective_id: link, objective_loan_id: link, budget_id: link,
+  // Money lent or borrowed. As in Cashew, it counts while paid and is unpaid once settled.
+  kind: z.enum(['credit', 'debt']).nullable().default(null),
+  skipped: z.boolean().default(false),
 });
-const operation = { operation_id: z.uuid() };
-const versioned = { ...operation, expected_version: z.string().regex(/^[1-9]\d{0,18}$/) };
-const record = z.record(z.string(), z.unknown());
-const create = z.strictObject({ ...operation, record });
-const update = z.strictObject({ ...versioned, record });
-const remove = z.strictObject(versioned);
 
-export function walletDto(row: typeof wallets.$inferSelect) {
-  return { id: row.id, version: String(row.version), name: row.name, currency: row.currency };
-}
-export function categoryDto(row: typeof categories.$inferSelect) {
-  return { id: row.id, version: String(row.version), name: row.name, income: row.income };
-}
+export const categoryDto = (row: typeof categories.$inferSelect): Row =>
+  ({ ...recordDto(categories, row), parent_category_id: null });
+// Links most transactions lack are left out when unset. Changes stored before
+// these existed lack them too, so readers already treat missing as unset.
 export function transactionDto(row: typeof transactions.$inferSelect) {
+  const links = {
+    subcategory_id: row.subcategoryId, objective_id: row.objectiveId, objective_loan_id: row.objectiveLoanId,
+    budget_id: row.budgetId, kind: row.kind, skipped: row.skipped || null,
+    transfer_id: row.transferId, transfer_side: row.transferSide,
+    recurrence_id: row.recurrenceId, original_due_at: row.originalDueAt?.toISOString(),
+  };
   return {
     id: row.id, version: String(row.version), wallet_id: row.walletId, category_id: row.categoryId,
     title: row.title, note: row.note, amount: row.amount, currency: row.currency,
     income: row.income, paid: row.paid, occurred_at: row.occurredAt.toISOString(),
     source: row.source, needs_review: row.needsReview, fee: row.fee,
+    ...Object.fromEntries(Object.entries(links).filter(([, value]) => value != null)) as
+      { [K in keyof typeof links]?: NonNullable<(typeof links)[K]> },
   };
 }
+export type TransactionRecord = ReturnType<typeof transactionDto>;
+
 // How an automated transaction was created. It shares the transaction's ID and
 // never changes, so later edits and recategorization leave it intact. Clients
 // drop it together with the transaction; no separate deletion is sent.
@@ -73,144 +68,64 @@ export async function listImports(db: Reader, owner: string, transactionId?: str
     };
   });
 }
-type Table = typeof wallets | typeof categories | typeof transactions;
-const active = (table: Table, owner: string, id?: string) => and(
-  eq(table.userId, owner), isNull(table.deletedAt), id === undefined ? undefined : eq(table.id, id),
+
+const active = (owner: string, id?: string) => and(
+  eq(transactions.userId, owner), isNull(transactions.deletedAt), id === undefined ? undefined : eq(transactions.id, id),
 );
 
-export async function listRows(db: Reader, owner: string, entity: Entity, id?: string) {
-  switch (entity) {
-    case 'wallet': return (await db.select().from(wallets).where(active(wallets, owner, id)).orderBy(wallets.id)).map(walletDto);
-    case 'category': return (await db.select().from(categories).where(active(categories, owner, id)).orderBy(categories.id)).map(categoryDto);
-    case 'transaction': return (await db.select().from(transactions).where(active(transactions, owner, id)).orderBy(transactions.id)).map(transactionDto);
-  }
+export async function listRows(db: Reader, owner: string, entity: 'transaction', id?: string): Promise<TransactionRecord[]>;
+export async function listRows(db: Reader, owner: string, entity: Entity, id?: string): Promise<Row[]>;
+export async function listRows(db: Reader, owner: string, entity: Entity, id?: string): Promise<Row[]> {
+  if (entity !== 'transaction') return listRecords(db, owner, entity, id);
+  return (await db.select().from(transactions).where(active(owner, id)).orderBy(transactions.id)).map(transactionDto);
 }
-
-export async function lockOwner(tx: Tx, owner: string) {
-  const [row] = await tx.select({ cursor: user.cursor }).from(user).where(eq(user.id, owner)).for('update');
-  if (!row) throw new LedgerError(401, 'unauthorized');
-  return row.cursor;
-}
-
-export async function appendChange(
-  tx: Tx, owner: string, entity: Entity | 'sms_import', row: SyncRecord, deleted = false,
-) {
-  const [revision] = await tx.update(user).set({ cursor: sql`${user.cursor} + 1` })
-    .where(eq(user.id, owner)).returning({ cursor: user.cursor });
-  const [change] = await tx.insert(changes).values({
-    userId: owner, cursor: revision.cursor, recordId: row.id, entity, version: BigInt(row.version),
-    op: deleted ? 'delete' : 'upsert', record: deleted ? null : row,
-  }).returning();
-  return change;
-}
-
-const invalid = () => new LedgerError(422, 'invalid_input');
 
 // Call with the owner's row locked. Only trusted server callers can supply
-// provenance. Editing an existing transaction never replaces its source.
+// provenance or links. Editing an existing transaction never replaces them.
 export async function saveTransaction(
-  tx: Tx, owner: string, id: string, input: unknown, prior?: ReturnType<typeof transactionDto>,
+  tx: Tx, owner: string, id: string, input: unknown, prior?: TransactionRecord,
   source?: { fee: string | null; needsReview: boolean },
+  links?: { transferId: string; transferSide: 'debit' | 'credit' } | { recurrenceId: string; originalDueAt: Date },
 ) {
-  const previous = prior && {
-    wallet_id: prior.wallet_id, category_id: prior.category_id, title: prior.title, note: prior.note,
-    amount: prior.amount, currency: prior.currency, income: prior.income, paid: prior.paid, occurred_at: prior.occurred_at,
-  };
-  const draft = transactionDraft.parse({ ...previous, ...record.parse(input) });
-  if (/^-?0(\.0+)?$/.test(draft.amount) || draft.income === draft.amount.startsWith('-') ||
-      (draft.currency === 'RWF' && draft.amount.includes('.'))) throw invalid();
-  const [wallet] = await tx.select().from(wallets).where(active(wallets, owner, draft.wallet_id));
-  const [category] = await tx.select().from(categories).where(active(categories, owner, draft.category_id));
-  if (wallet?.currency !== draft.currency || category?.income !== draft.income) throw invalid();
+  const values = z.record(z.string(), z.unknown()).parse(input);
+  const previous: Values = prior
+    ? Object.fromEntries(Object.keys(transactionDraft.shape).map(key => [key, prior[key as keyof TransactionRecord]]))
+    : {};
+  // A subcategory belongs to one category, so it cannot follow to another.
+  if (prior && 'category_id' in values && values.category_id !== prior.category_id) previous.subcategory_id = null;
+  const draft = transactionDraft.parse({ ...previous, ...values });
+  if (isZero(draft.amount) || draft.income === draft.amount.startsWith('-') ||
+      !wholeFrancs(draft.currency, draft.amount) || (draft.paid && draft.skipped)) throw invalid();
+  const [wallet] = await referenced(tx, owner, 'wallet', [draft.wallet_id]);
+  const [category] = await referenced(tx, owner, 'category', [draft.category_id]);
+  if (wallet.currency !== draft.currency || category.income !== draft.income) throw invalid();
+  await checkSubcategory(tx, owner, draft.subcategory_id, draft.category_id);
+  for (const [value, loan] of [[draft.objective_id, false], [draft.objective_loan_id, true]] as const) {
+    if (value === null) continue;
+    const [objective] = await referenced(tx, owner, 'objective', [value]);
+    if ((objective.type === 'loan') !== loan) throw invalid();
+  }
+  if (draft.budget_id !== null) await referenced(tx, owner, 'budget', [draft.budget_id]);
   const fields = {
     walletId: draft.wallet_id, categoryId: draft.category_id, title: draft.title, note: draft.note,
     amount: draft.amount, currency: draft.currency, income: draft.income, paid: draft.paid,
-    occurredAt: new Date(draft.occurred_at),
+    occurredAt: new Date(draft.occurred_at), subcategoryId: draft.subcategory_id, objectiveId: draft.objective_id,
+    objectiveLoanId: draft.objective_loan_id, budgetId: draft.budget_id, kind: draft.kind, skipped: draft.skipped,
   };
   const [row] = prior
     ? await tx.update(transactions).set({
         ...fields, version: BigInt(prior.version) + 1n,
         needsReview: draft.category_id === prior.category_id && prior.needs_review,
-      }).where(active(transactions, owner, id)).returning()
+      }).where(active(owner, id)).returning()
     : await tx.insert(transactions).values({
-        ...fields, id, userId: owner,
+        ...fields, ...links, id, userId: owner,
         ...(source ? { source: 'sms', fee: source.fee, needsReview: source.needsReview } : {}),
       }).returning();
   return transactionDto(row);
 }
 
-async function save(tx: Tx, owner: string, entity: Entity, id: string, data: Record<string, unknown>, prior?: LedgerRecord) {
-  if (entity === 'transaction') {
-    return saveTransaction(tx, owner, id, data, prior && 'amount' in prior ? prior : undefined);
-  }
-  if (prior && !('name' in prior)) throw invalid();
-  const ids = { userId: owner, id };
-  if (entity === 'wallet') {
-    if (prior && !('currency' in prior)) throw invalid();
-    const fields = walletDraft.parse({ ...(prior && { name: prior.name, currency: prior.currency }), ...data });
-    if (prior && fields.currency !== prior.currency) throw invalid();
-    const [row] = prior
-      ? await tx.update(wallets).set({ ...fields, version: BigInt(prior.version) + 1n }).where(active(wallets, owner, id)).returning()
-      : await tx.insert(wallets).values({ ...ids, ...fields }).returning();
-    return walletDto(row);
-  }
-  if (prior && !('income' in prior)) throw invalid();
-  const fields = categoryDraft.parse({ ...(prior && { name: prior.name, income: prior.income }), ...data });
-  if (prior && fields.income !== prior.income) throw invalid();
-  const [row] = prior
-    ? await tx.update(categories).set({ ...fields, version: BigInt(prior.version) + 1n }).where(active(categories, owner, id)).returning()
-    : await tx.insert(categories).values({ ...ids, ...fields }).returning();
-  return categoryDto(row);
-}
-
-async function softDelete(tx: Tx, owner: string, entity: Entity, prior: LedgerRecord) {
-  if (entity !== 'transaction') {
-    const key = entity === 'wallet' ? transactions.walletId : transactions.categoryId;
-    const [ref] = await tx.select({ id: transactions.id }).from(transactions)
-      .where(and(active(transactions, owner), eq(key, prior.id))).limit(1);
-    if (ref) throw new LedgerError(409, 'in_use');
-  }
-  const table = { wallet: wallets, category: categories, transaction: transactions }[entity];
+export async function deleteTransaction(tx: Tx, owner: string, prior: TransactionRecord) {
   const version = BigInt(prior.version) + 1n;
-  await tx.update(table).set({ deletedAt: new Date(), version }).where(active(table, owner, prior.id));
-  return { ...prior, version: String(version) };
-}
-
-export function changeDto(row: typeof changes.$inferSelect) {
-  return { entity: row.entity, id: row.recordId, version: String(row.version), op: row.op,
-    ...(row.op === 'upsert' ? { record: row.record } : {}) };
-}
-
-export async function mutate(db: Database, owner: string, entity: Entity,
-  method: 'POST' | 'PATCH' | 'DELETE', id: string | undefined, input: unknown) {
-  if ((method === 'POST') !== (id === undefined)) throw invalid();
-  const command = (method === 'POST' ? create : method === 'PATCH' ? update : remove).parse(input);
-  const values = 'record' in command ? command.record : {};
-  if (method !== 'DELETE' && !Object.keys(values).length) throw invalid();
-  const fingerprint = createHash('sha256').update(JSON.stringify([
-    method, entity, id, 'expected_version' in command ? command.expected_version : null,
-    Object.entries(values).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
-  ])).digest('hex');
-  return db.transaction(async tx => {
-    await lockOwner(tx, owner);
-    const [seen] = await tx.select().from(operations)
-      .where(and(eq(operations.userId, owner), eq(operations.id, command.operation_id)));
-    if (seen) {
-      if (seen.fingerprint !== fingerprint) throw new LedgerError(409, 'operation_conflict');
-      const [original] = await tx.select().from(changes)
-        .where(and(eq(changes.userId, owner), eq(changes.cursor, seen.cursor)));
-      return changeDto(original);
-    }
-    const prior = id ? (await listRows(tx, owner, entity, id))[0] : undefined;
-    if (id && !prior) throw new LedgerError(404, 'not_found');
-    if ('expected_version' in command && prior?.version !== command.expected_version) {
-      throw new LedgerError(409, 'version_conflict');
-    }
-    const row = method === 'DELETE' && prior
-      ? await softDelete(tx, owner, entity, prior)
-      : await save(tx, owner, entity, id ?? randomUUID(), values, prior);
-    const change = await appendChange(tx, owner, entity, row, method === 'DELETE');
-    await tx.insert(operations).values({ userId: owner, id: command.operation_id, fingerprint, cursor: change.cursor });
-    return changeDto(change);
-  });
+  await tx.update(transactions).set({ deletedAt: new Date(), version }).where(active(owner, prior.id));
+  await appendChange(tx, owner, 'transaction', { ...prior, version: String(version) }, true);
 }

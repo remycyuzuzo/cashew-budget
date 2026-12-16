@@ -1,6 +1,7 @@
 import { authService, fail } from '@/auth/service';
 import { database } from '@/db/client';
 import { LedgerError } from '@/ledger/ledger';
+import { refreshDue } from '@/ledger/recurring';
 import { changesAfter } from '@/ledger/sync';
 import { reconcile } from '@/payments/runtime';
 
@@ -15,6 +16,7 @@ export async function GET(request: Request) {
     const limit = query.get('limit') ?? '100';
     if (!/^[1-9]\d{0,2}$/.test(limit)) return fail(422, 'invalid_input');
     await reconcile(owner.id);
+    await refreshDue(database(), owner.id);
     const page = await changesAfter(database(), owner.id, query.get('after') ?? '', Number(limit));
     return Response.json(page, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

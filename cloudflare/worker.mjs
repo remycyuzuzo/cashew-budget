@@ -1,8 +1,14 @@
+const ledger = 'wallets|categories|transactions|objectives|budgets|category-limits|associated-titles|recurrences|scanner-drafts';
 const routes = [
   [/^\/api\/auth\/(sign-in\/email|sign-out|revoke-other-sessions)$/, ['POST']],
   [/^\/api\/v1\/(me|bootstrap|changes)$/, ['GET']],
-  [/^\/api\/v1\/(wallets|categories|transactions)$/, ['GET','POST']],
-  [/^\/api\/v1\/(wallets|categories|transactions)\/[A-Za-z0-9_-]{1,128}$/, ['GET','PATCH','DELETE']],
+  [new RegExp(`^/api/v1/(${ledger})$`), ['GET','POST']],
+  // Cashew's own repeated entries carry colons in their IDs.
+  [new RegExp(`^/api/v1/(${ledger})/([A-Za-z0-9_:-]|%3A){1,128}$`), ['GET','PATCH','DELETE']],
+  [/^\/api\/v1\/(batch|corrections|transfers)$/, ['POST']],
+  [/^\/api\/v1\/transfers\/[0-9a-f-]{36}$/, ['PATCH','DELETE']],
+  [/^\/api\/v1\/settings$/, ['GET']],
+  [/^\/api\/v1\/settings\/[a-z_]{1,64}$/, ['PUT']],
   [/^\/api\/v1\/devices$/, ['GET','POST']],
   [/^\/api\/v1\/devices\/[0-9a-f-]{36}$/, ['DELETE']],
   [/^\/api\/v1\/receipts(\/[0-9a-f-]{36})?$/, ['GET']],
