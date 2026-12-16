@@ -96,6 +96,15 @@ The files survive a chat ending when the checkout survives. Files that have not 
 - **Evidence** - Eight targeted Flutter tests passed, including the hosted-only production-root assertion and absence of a local-budget action. The final Flutter 3.41.7 release build completed in 100.2 seconds. Its 2,833,985-byte JavaScript bundle contains the hosted sign-in label and none of `Open local budget`, `mode=local`, `mode=hosted`, `CASHEW_HOSTED` or the legacy default initializer. Whole-source analysis found zero errors; 149 upstream warnings remain in unreachable legacy files. Three Worker and four tracker tests passed.
 - **Next** - QA-02 should repeat its two-profile recovery check at the root URL and confirm former mode query parameters still show the hosted sign-in shell. AUTH-02 remains the next independent delivery task.
 
+### 2026-12-16 - SMS server pipeline
+
+- **Implementation** - AUTH-02, DB-03, SMS-02 to SMS-06, OPS-02, UX-01, SYNC-03 and WEB-04 are done, one commit each. A phone message is encrypted, queued and posted once through the ledger. Formats are versioned. A category comes from the contact, then ordered rules, then the format default, then Uncategorized. Owners can approve, correct, reject or mark a message as a duplicate.
+- **Interfaces** - New session routes: `devices`, `templates`, `contacts`, `rules` and `receipts`. `POST /api/v1/sms` stays phone-only and outside the browser proxy. Migrations 0004 to 0008 are required; 0008 prepares API-04 and API-05. `BudgetApi.send` is public for feature screens.
+- **Evidence** - 37/37 backend tests on a disposable PostgreSQL 18.4 with none skipped, 4/4 Worker tests, production build and loopback smoke. Migration 0008 was applied twice to a fresh and to a populated database. The nine targeted Flutter tests passed after the `send` change.
+- **Not verified** - Vercel queue delivery, its callback authentication and cron, the iPhone Shortcut, Safari, and any hosted deployment. The new Flutter screens have widget tests but no release-browser check.
+- **Open decision** - D06: fees are stored as metadata and are not part of the recorded amount.
+- **Next** - API-04 and UX-02 are active. UX-04 can use the `receipts` detail and review routes.
+
 ### Template for the next shared milestone
 
 - **Date, owner, task IDs and source revision**
