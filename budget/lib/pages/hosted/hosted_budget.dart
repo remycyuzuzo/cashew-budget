@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
+import '../automations/devices_page.dart';
 import 'record_editor.dart';
 
 class HostedBudget extends StatelessWidget {
@@ -33,6 +34,14 @@ class HostedBudget extends StatelessWidget {
     if (saved == true && context.mounted) await onSaved();
   }
 
+  Future<void> openDevices(BuildContext context) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => DevicesPage(
+              api: repository.api,
+              identity: repository.identity,
+              wallets: data!.wallets,
+              onExpired: onExpired)));
+
   @override
   Widget build(BuildContext context) {
     final budget = data;
@@ -59,6 +68,12 @@ class HostedBudget extends StatelessWidget {
               tooltip: 'Refresh budget',
               icon: const Icon(Icons.refresh),
               onPressed: busy || quitting ? null : onRefresh),
+          IconButton(
+              tooltip: 'SMS devices',
+              icon: const Icon(Icons.phone_iphone),
+              onPressed: budget == null || quitting
+                  ? null
+                  : () => openDevices(context)),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
@@ -128,30 +143,84 @@ class HostedBudget extends StatelessWidget {
                         const SizedBox(height: 24),
                         Text('Transactions',
                             style: theme.textTheme.headlineSmall),
-                        if (budget.transactions.isEmpty)
-                          const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
-                              child: Text('No transactions yet.')),
-                        for (final t in budget.transactions)
-                          ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(t.title.isEmpty
-                                  ? categoryNames[t.categoryId] ?? 'Transaction'
-                                  : t.title),
-                              subtitle: Text([
-                                walletNames[t.walletId],
-                                categoryNames[t.categoryId],
-                                MaterialLocalizations.of(context)
-                                    .formatCompactDate(t.occurredAt.toLocal()),
-                                if (t.source == 'sms') 'Automated · SMS',
-                                if (t.needsReview) 'Needs review',
-                                if (!t.paid) 'Unpaid'
-                              ].whereType<String>().join(' · ')),
-                              trailing: Text(Money.display(
-                                  t.amount.minor, t.amount.currency)),
-                              onTap: () =>
-                                  edit(context, RecordKind.transaction, t)),
+                        _TransactionList(
+                            transactions: budget.transactions,
+                            categoryNames: categoryNames,
+                            walletNames: walletNames,
+                            onEdit: (t) =>
+                                edit(context, RecordKind.transaction, t)),
                       ]
                     ]))));
+  }
+}
+
+enum _Filter { all, automated, review }
+
+class _TransactionList extends StatefulWidget {
+  final List<ServerTransaction> transactions;
+  final Map<String, String> categoryNames, walletNames;
+  final void Function(ServerTransaction) onEdit;
+  const _TransactionList(
+      {required this.transactions,
+      required this.categoryNames,
+      required this.walletNames,
+      required this.onEdit});
+  @override
+  State<_TransactionList> createState() => _TransactionListState();
+}
+
+class _TransactionListState extends State<_TransactionList> {
+  _Filter filter = _Filter.all;
+
+  bool matches(_Filter filter, ServerTransaction t) => switch (filter) {
+        _Filter.all => true,
+        _Filter.automated => t.source == 'sms',
+        _Filter.review => t.needsReview,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.transactions.isEmpty)
+      return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 20),
+          child: Text('No transactions yet.'));
+    final rows = widget.transactions.where((t) => matches(filter, t)).toList();
+    final reviews = widget.transactions.where((t) => t.needsReview).length;
+    final labels = {
+      _Filter.all: 'All',
+      _Filter.automated: 'Automated',
+      _Filter.review: 'Needs review ($reviews)',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: [
+        for (final MapEntry(key: value, value: label) in labels.entries)
+          ChoiceChip(
+              label: Text(label),
+              selected: filter == value,
+              onSelected: (_) => setState(() => filter = value)),
+      ]),
+      if (rows.isEmpty)
+        const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text('Nothing here.')),
+      for (final t in rows)
+        ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(t.title.isEmpty
+                ? widget.categoryNames[t.categoryId] ?? 'Transaction'
+                : t.title),
+            subtitle: Text([
+              widget.walletNames[t.walletId],
+              widget.categoryNames[t.categoryId],
+              MaterialLocalizations.of(context)
+                  .formatCompactDate(t.occurredAt.toLocal()),
+              if (t.source == 'sms') 'Automated · SMS',
+              if (t.needsReview) 'Needs review',
+              if (!t.paid) 'Unpaid'
+            ].whereType<String>().join(' · ')),
+            trailing: Text(Money.display(t.amount.minor, t.amount.currency)),
+            onTap: () => widget.onEdit(t)),
+    ]);
   }
 }

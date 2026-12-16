@@ -67,6 +67,37 @@ class _RecordEditorState extends State<RecordEditor> {
     chooseCategory();
   }
 
+  // What the SMS said, kept separate from the editable fields.
+  String? origin(ServerTransaction entry) {
+    final source = widget.initial.imports[entry.id];
+    if (entry.source != 'sms') return null;
+    final dates = MaterialLocalizations.of(context);
+    String moment(DateTime time) {
+      final local = time.toLocal();
+      return '${dates.formatCompactDate(local)} '
+          '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+    }
+
+    final fee = entry.fee;
+    return [
+      if (source != null)
+        'From ${source.sender}, received ${moment(DateTime.parse(source.receivedAt))}',
+      'Payment time ${moment(entry.occurredAt)}',
+      fee == null
+          ? 'Fee not stated'
+          : 'Fee ${Money.display(fee.minor, fee.currency)}, not included in the amount',
+      if (source != null)
+        switch (source.strategy) {
+          'contact' => 'Category chosen by a contact',
+          'rule' => 'Category chosen by a rule',
+          'template_default' => 'Category set by the message format',
+          'manual' => 'Category chosen by you',
+          _ => 'No rule matched this payment',
+        },
+      if (entry.needsReview) 'Choose a category to finish the review',
+    ].join('\n');
+  }
+
   void chooseCategory() {
     final choices = options.categories.where((c) => c.income == income);
     if (!choices.any((c) => c.id == category))
@@ -237,6 +268,8 @@ class _RecordEditorState extends State<RecordEditor> {
   Widget build(BuildContext context) {
     final canEdit = !saving && !uncertain;
     final verb = editing ? 'Edit' : 'Add';
+    final entry = widget.existing;
+    final details = entry is ServerTransaction ? origin(entry) : null;
     return Scaffold(
         appBar: AppBar(title: Text('$verb ${widget.kind.name}')),
         body: Center(
@@ -246,6 +279,12 @@ class _RecordEditorState extends State<RecordEditor> {
                     key: form,
                     child:
                         ListView(padding: const EdgeInsets.all(20), children: [
+                      if (details != null)
+                        Card(
+                            child: ListTile(
+                                leading: const Icon(Icons.sms_outlined),
+                                title: const Text('Automated · SMS'),
+                                subtitle: Text(details))),
                       TextFormField(
                           controller: title,
                           enabled: canEdit,

@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:ffi';
+import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'package:budget/pages/hosted/hosted_app.dart';
 import 'package:budget/pages/hosted/record_editor.dart';
@@ -91,6 +91,96 @@ void main() {
     expect(requests[0]['record']['amount'], '-1000');
     expect(requests[0]['record']['note'], 'Keep this note');
   });
+  testWidgets('an uncategorized SMS counts once and a category resolves it',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final identity = fixtures['identity'] as Json;
+    final automated = fixtures['transaction'] as Json;
+    final patches = <Json>[];
+    final client = MockClient((r) async {
+      Json body = {'cursor': '3', 'has_more': false, 'changes': []};
+      if (r.url.path.endsWith('/me')) body = identity;
+      if (r.url.path.endsWith('/bootstrap'))
+        body = {
+          ...fixtures['bootstrap'] as Json,
+          'categories': [
+            ...fixtures['bootstrap']['categories'],
+            {'id': 'food', 'version': '1', 'name': 'Food', 'income': false}
+          ],
+          'transactions': [
+            automated,
+            {
+              ...automated,
+              'id': 'manual',
+              'title': 'Typed by hand',
+              'amount': '-500',
+              'source': 'manual',
+              'needs_review': false,
+              'fee': null
+            }
+          ]
+        };
+      Json change() => {
+            'op': 'upsert',
+            'entity': 'transaction',
+            'id': 'tx-one',
+            'version': '2',
+            'record': {
+              ...automated,
+              ...patches.single['record'] as Json,
+              'version': '2',
+              'needs_review': false
+            }
+          };
+      if (r.method == 'PATCH') {
+        expect(r.url.path, '/api/v1/transactions/tx-one');
+        patches.add(jsonDecode(r.body) as Json);
+        body = change();
+      } else if (r.url.path.endsWith('/changes') && patches.isNotEmpty) {
+        body = {
+          'cursor': '4',
+          'has_more': false,
+          'changes': [change()]
+        };
+      }
+      return http.Response(jsonEncode(body), 200);
+    });
+    await tester.pumpWidget(HostedApp(
+        api: BudgetApi(client, Uri.parse('http://localhost')),
+        cacheFactory: (owner) => HostedCache(owner.id, NativeDatabase.memory()),
+        forget: (_) {}));
+    await tester.pumpAndSettle();
+    expect(find.text('−1,500 RWF'), findsOneWidget);
+    expect(
+        find.textContaining('Automated · SMS · Needs review'), findsOneWidget);
+    await tester.tap(find.text('Automated'));
+    await tester.pumpAndSettle();
+    expect(find.text('Typed by hand'), findsNothing);
+    await tester.tap(find.text('Needs review (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sample Shop 1234567'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('From MoMo'), findsOneWidget);
+    expect(find.textContaining('Fee 0 RWF'), findsOneWidget);
+    expect(find.textContaining('No rule matched'), findsOneWidget);
+    await tester.tap(find.text('Uncategorized'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(patches.single['record']['category_id'], 'food');
+    expect(patches.single['record']['amount'], '-1000');
+    expect(find.text('Needs review (0)'), findsOneWidget);
+    expect(find.text('Nothing here.'), findsOneWidget);
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(find.text('−1,500 RWF'), findsOneWidget);
+    expect(find.textContaining('Food · '), findsOneWidget);
+    expect(find.textContaining('Automated · SMS'), findsOneWidget);
+    expect(find.textContaining('Needs review ·'), findsNothing);
+  });
   testWidgets(
       'cold start, offline retry, login, expiry, different account and logout',
       (tester) async {
@@ -120,6 +210,7 @@ void main() {
       if (r.url.path.endsWith('/me'))
         return ok(
             {'id': account, 'email': account, 'timezone': 'Africa/Kigali'});
+      if (r.url.path.endsWith('/devices')) return ok([]);
       if (r.url.path.endsWith('/changes'))
         return ok({'cursor': '3', 'has_more': false, 'changes': []});
       if (r.url.path.endsWith('/bootstrap'))
@@ -157,6 +248,12 @@ void main() {
     await login('a@example.invalid');
     expect(find.text('Sample Shop 1234567'), findsOneWidget);
     expect(find.text('−1,000 RWF'), findsWidgets);
+    await tester.tap(find.byTooltip('SMS devices'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'GET /api/v1/devices');
+    expect(find.text('No devices yet.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh budget'));
     await tester.pumpAndSettle();
     expect(calls.last, 'GET /api/v1/changes');
