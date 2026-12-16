@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../struct/server/client.dart';
 import '../../struct/server/models.dart';
+import 'common.dart';
 import 'format_draft.dart';
 
 const _colors = {
@@ -16,21 +17,6 @@ const _locales = {
   'en-GB': '1,234.56 and day/month',
   'en-US': '1,234.56 and month/day',
   'fr-FR': '1 234,56 and day/month',
-};
-const _reasons = {
-  'missing_required_field': 'some details were not found',
-  'ambiguous_field': 'a detail could be read in more than one way',
-  'currency_mismatch': 'the currency does not match the wallet',
-  'wallet_mismatch': 'the wallet does not match',
-  'no_template': 'the required wording is absent',
-  'non_payment': 'it contains wording to ignore',
-};
-const _missing = {'principal': 'amount', 'event_time': 'date and time'};
-const _warnings = {
-  'fee_missing': 'No fee found.',
-  'event_time_from_receipt': 'No date found, so the arrival time is used.',
-  'uncategorized': 'The category needs review.',
-  'possible_duplicate': 'This may be a duplicate.',
 };
 
 /// Teaches one message format by highlighting text in example messages.
@@ -224,49 +210,32 @@ class _FormatEditorState extends State<FormatEditor> {
     } catch (e) {
       if (!mounted) return;
       if (e is ApiFailure && e.sessionEnded) return widget.onExpired();
-      setState(
-          () => error = e is ApiFailure && e.status >= 400 && e.status < 500
-              ? e.message
-              : 'The result is unconfirmed. Go back and check the list before '
-                  'saving again.');
+      setState(() => error = saveFailure(e));
     } finally {
       if (mounted) setState(() => saving = false);
     }
   }
 
   Future<void> leave() async {
-    final discard = await showDialog<bool>(
-        context: context,
-        builder: (ctx) =>
-            AlertDialog(title: const Text('Discard your changes?'), actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Keep editing')),
-              FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Discard')),
-            ]));
-    if (discard == true && mounted) Navigator.pop(context);
+    final discard = await confirm(context,
+        title: 'Discard your changes?', action: 'Discard');
+    if (discard && mounted) Navigator.pop(context);
   }
 
   // ---- Examples
 
   String describe(FormatPreview result) {
-    if (!result.matched) {
-      final missing =
-          result.missing.map((name) => _missing[name] ?? name).join(', ');
-      final reason = _reasons[result.reason] ?? 'it is unclear';
-      return '${result.status == 'rejected' ? 'Ignored' : 'Sent to review'}: '
-          '$reason${missing.isEmpty ? '' : ' ($missing)'}.';
-    }
+    if (!result.matched) return describeReview(result);
     final time = DateTime.parse(result.occurredAt!).toLocal();
     final dates = MaterialLocalizations.of(context);
     return [
       '${result.amount} ${result.currency} · ${result.title}',
       '${dates.formatMediumDate(time)}, '
           '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
-      if (result.fee != null) 'Fee ${result.fee} ${result.currency}',
-      ...result.warnings.map((w) => _warnings[w] ?? w),
+      if (result.fee != null)
+        'Fee ${result.fee} ${result.currency}'
+            '${draft.income ? '' : ', included in the total'}',
+      ...result.warnings.map((w) => previewWarnings[w] ?? w),
     ].join('\n');
   }
 
@@ -358,7 +327,10 @@ class _FormatEditorState extends State<FormatEditor> {
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
-                        labelText: 'Expected amount for example ${index + 1}',
+                        labelText: 'Expected total for example ${index + 1}',
+                        helperText: draft.income
+                            ? 'Without any fee'
+                            : 'Including any fee',
                         hintText: '2500 or 12.50'),
                     onChanged: (value) => setState(() {
                           example.amount = value.trim();
@@ -463,20 +435,11 @@ class _FormatEditorState extends State<FormatEditor> {
 
   Widget choice<T>(String label, T? value, Map<T, String> options,
           ValueChanged<T> onChanged) =>
-      DropdownButtonFormField<T>(
-          // Rebuild when another choice changes the options.
-          key: ValueKey((label, options.keys.join(' '))),
-          initialValue: options.containsKey(value) ? value : null,
-          isExpanded: true,
-          decoration: InputDecoration(labelText: label),
-          items: [
-            for (final e in options.entries)
-              DropdownMenuItem(
-                  value: e.key,
-                  child: Text(e.value, overflow: TextOverflow.ellipsis))
-          ],
-          onChanged: saving ? null : (v) => change(() => onChanged(v as T)),
-          validator: (v) => v == null ? 'Required' : null);
+      ChoiceField<T>(
+          label: label,
+          value: value,
+          options: options,
+          onChanged: saving ? null : (v) => change(() => onChanged(v)));
 
   List<Widget> settings() => [
         input('Format name', draft.name, (v) => draft.name = v, maxLength: 120),

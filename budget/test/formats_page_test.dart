@@ -69,15 +69,19 @@ Json evaluate(Json template, String message) {
         if (!found.containsKey(name)) name
     ]);
   String digits(String raw) => raw.replaceAll(RegExp(r'[^\d.]'), '');
+  final fee = found['fee'] == null ? null : digits(found['fee']!);
+  final amount = digits(found['principal']!);
   return {
     'status': 'matched',
     'extractions': extractions,
     'warnings': [if (!found.containsKey('fee')) 'fee_missing'],
     'proposed_transaction': {
       'title': found['title'],
-      'amount': '-${digits(found['principal']!)}',
+      'amount': fee == null
+          ? '-$amount'
+          : '-${(num.parse(amount) + num.parse(fee)).toStringAsFixed(2)}',
       'currency': 'KES',
-      'fee': found['fee'] == null ? null : digits(found['fee']!),
+      'fee': fee,
       'occurred_at': '2026-12-13T05:15:00Z',
     },
   };
@@ -275,7 +279,7 @@ void main() {
     expect(find.text('Use digits only, such as 2500 or 12.50'), findsOneWidget);
     await highlight(paid, 'KSh 2,500', 'Amount');
     await highlight(paid, 'Café ☕ Nairobi', 'Title');
-    await type('Expected amount for example 1', '2500');
+    await type('Expected total for example 1', '2500');
     expect(find.textContaining('-2500 KES · Café ☕ Nairobi\n'), findsOneWidget);
     expect(find.text('KSh 2,500: Amount'), findsOneWidget);
     expect(find.text('KES 9,000: Balance, not used'), findsOneWidget);
@@ -322,11 +326,13 @@ void main() {
     await highlight(card, 'USD 12.50', 'Amount');
     await highlight(card, 'Niño Books', 'Title');
     await highlight(card, 'USD 0.25', 'Fee');
-    await type('Expected amount for example 1', '12.5');
+    await type('Expected total for example 1', '12.5');
+    expect(find.byIcon(Icons.error), findsOneWidget);
+    await type('Expected total for example 1', '12.75');
     expect(find.text('USD 0.25: Fee'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
     await press(find.text('Save draft'));
-    expect(rows.last['versions'].single['examples'].single['amount'], '-12.50');
+    expect(rows.last['versions'].single['examples'].single['amount'], '-12.75');
     expect(rows.last['versions'].single['wallet_id'], 'kes');
     await publish(1);
     expect(rows.last['active_version'], 1);

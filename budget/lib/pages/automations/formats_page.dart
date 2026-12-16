@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../struct/server/client.dart';
 import '../../struct/server/models.dart';
+import 'common.dart';
 import 'format_draft.dart';
 import 'format_editor.dart';
 
@@ -102,21 +103,12 @@ class _FormatsPageState extends State<FormatsPage> {
   }
 
   Future<void> publish(SmsFormat format, int version) async {
-    final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: Text('Use version $version of ${format.name}?'),
-                content: const Text(
-                    'It applies to new messages. Saved transactions stay as they are.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancel')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Publish')),
-                ]));
-    if (confirmed == true && mounted)
+    final confirmed = await confirm(context,
+        title: 'Use version $version of ${format.name}?',
+        content:
+            'It applies to new messages. Saved transactions stay as they are.',
+        action: 'Publish');
+    if (confirmed && mounted)
       await run(() => send('POST', '/${format.id}/publish', {
             'version': version,
             'expected_active_version': format.active,

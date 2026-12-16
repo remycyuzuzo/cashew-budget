@@ -109,7 +109,7 @@ class FormatExample {
   final String message;
   final bool payment;
 
-  /// What the user says the payment is, without a sign.
+  /// The total the user expects, without a sign. An expense includes its fee.
   String amount;
   FormatExample(this.message, {required this.payment, this.amount = ''});
 
@@ -224,6 +224,9 @@ class FormatPreview {
   final String? reason, title, amount, currency, fee, occurredAt;
   final List<String> missing, warnings;
 
+  /// Why the server chose the category.
+  final Json? decision;
+
   /// Where each field was found, as offsets into the message.
   final Map<String, TextSpanRange> spans;
 
@@ -235,6 +238,7 @@ class FormatPreview {
         currency = json['proposed_transaction']?['currency'],
         fee = json['proposed_transaction']?['fee'],
         occurredAt = json['proposed_transaction']?['occurred_at'],
+        decision = json['matched_reason'],
         missing = List.from(json['missing_fields'] ?? []),
         warnings = List.from(field<List>(json, 'warnings')),
         spans = {
@@ -250,6 +254,33 @@ class FormatPreview {
     return matched &&
         _cents(example.amount) == _cents(amount!.replaceFirst('-', ''));
   }
+}
+
+const _reasons = {
+  'missing_required_field': 'some details were not found',
+  'ambiguous_field': 'a detail could be read in more than one way',
+  'currency_mismatch': 'the currency does not match the wallet',
+  'wallet_mismatch': 'the wallet does not match',
+  'no_template': 'no format fits the sender and wording',
+  'non_payment': 'it contains wording to ignore',
+  'template_tie': 'two formats with the same order fit',
+  'rule_tie': 'two rules in the same position fit',
+};
+const _missing = {'principal': 'amount', 'event_time': 'date and time'};
+const previewWarnings = {
+  'fee_missing': 'No fee found.',
+  'event_time_from_receipt': 'No date found, so the arrival time is used.',
+  'uncategorized': 'The category needs review.',
+  'possible_duplicate': 'This may be a duplicate.',
+};
+
+/// Explains a message that would not be saved.
+String describeReview(FormatPreview result) {
+  final missing =
+      result.missing.map((name) => _missing[name] ?? name).join(', ');
+  return '${result.status == 'rejected' ? 'Ignored' : 'Sent to review'}: '
+      '${_reasons[result.reason] ?? 'it is unclear'}'
+      '${missing.isEmpty ? '' : ' ($missing)'}.';
 }
 
 // 12.5 and 12.50 are the same amount. Compare text to avoid rounding.
