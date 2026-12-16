@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -294,5 +297,70 @@ test('all legacy tables map to owned hosted records without breaking SMS links',
     } finally {
       await client.query('DELETE FROM users WHERE id = ANY($1)', [[owner, other]]).catch(() => undefined);
       await client.end();
+    }
+  });
+
+test('upgrading a populated SMS database to the hosted mappings keeps its links',
+  { skip: !connectionString && 'Provide TEST_DATABASE_URL for a disposable loopback database' },
+  async () => {
+    const url = new URL(connectionString!);
+    assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
+    assert.equal(url.pathname, '/cashew_test');
+    const name = `cashew_test_upgrade_${randomUUID().replaceAll('-', '')}`;
+    const folder = await mkdtemp(join(tmpdir(), 'cashew-migrations-'));
+    const admin = new Client({ connectionString });
+    await admin.connect();
+    url.pathname = '/' + name;
+    const client = new Client({ connectionString: url.href });
+    try {
+      // Stop at the last migration before the hosted mappings were added.
+      await cp('./drizzle', folder, { recursive: true });
+      const journalPath = join(folder, 'meta/_journal.json');
+      const journal = JSON.parse(await readFile(journalPath, 'utf8')) as { entries: { tag: string }[] };
+      journal.entries = journal.entries.slice(0, 4);
+      assert.equal(journal.entries.at(-1)!.tag, '0003_daily_lucky_pierre');
+      await writeFile(journalPath, JSON.stringify(journal));
+
+      await admin.query(`CREATE DATABASE ${name}`);
+      await client.connect();
+      const db = drizzle(client);
+      await migrate(db, { migrationsFolder: folder });
+      assert.equal((await client.query(`SELECT to_regclass('public.budgets') AS name`)).rows[0].name, null);
+
+      const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await client.query(`INSERT INTO users (id, name, email) VALUES ('owner', 'Synthetic', 'a@example.invalid')`);
+      await client.query(`INSERT INTO wallets (user_id, id, name, currency) VALUES ('owner', '0', 'MoMo', 'RWF')`);
+      await client.query(`INSERT INTO categories (user_id, id, name, income) VALUES ('owner', 'food', 'Food', false)`);
+      await client.query(`INSERT INTO sms_devices
+        (user_id, id, name, token_hash, allowed_source, wallet_id, expires_at)
+        VALUES ('owner', $1, 'Phone', 'hash', 'MoMo', '0', now() + interval '1 day')`, [ids[0]]);
+      await client.query(`INSERT INTO sms_receipts (user_id, id, device_id, delivery_id,
+        payload_fingerprint, sender_fingerprint, body_ciphertext, body_iv, body_auth_tag, key_version, received_at)
+        VALUES ('owner', $1, $2, $3, 'payload', 'sender', 'c', 'i', 't', 1, now())`, [ids[1], ids[0], ids[2]]);
+      await client.query(`INSERT INTO transactions
+        (user_id, id, wallet_id, category_id, title, amount, currency, income, occurred_at, source)
+        VALUES ('owner', 'tx', '0', 'food', 'Shop', '-1000', 'RWF', false, now(), 'sms')`);
+      await client.query(`INSERT INTO sms_import_links (user_id, receipt_id, transaction_id)
+        VALUES ('owner', $1, 'tx')`, [ids[1]]);
+      await client.query(`INSERT INTO sms_deduplication
+        (user_id, id, receipt_id, wallet_id, provider, event_fingerprint)
+        VALUES ('owner', $1, $2, '0', 'momo', 'event')`, [ids[3], ids[1]]);
+
+      await migrate(db, { migrationsFolder: './drizzle' });
+      const { rows } = await client.query(`SELECT t.amount::text, t.transfer_id, w.decimals, c.position,
+          l.receipt_id, d.id AS marker
+        FROM transactions t
+        JOIN wallets w ON (w.user_id, w.id) = (t.user_id, t.wallet_id)
+        JOIN categories c ON (c.user_id, c.id) = (t.user_id, t.category_id)
+        JOIN sms_import_links l ON (l.user_id, l.transaction_id) = (t.user_id, t.id)
+        JOIN sms_deduplication d ON (d.user_id, d.receipt_id) = (l.user_id, l.receipt_id)`);
+      assert.deepEqual(rows, [{
+        amount: '-1000', transfer_id: null, decimals: 2, position: 0, receipt_id: ids[1], marker: ids[3],
+      }]);
+    } finally {
+      await client.end().catch(() => undefined);
+      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+      await admin.end();
+      await rm(folder, { recursive: true, force: true });
     }
   });

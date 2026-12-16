@@ -19,6 +19,23 @@ All paths are relative to `budget/lib/`. Drift write implementations are in `dat
 | L09 | scanner_templates | Payments | addEmailTemplate, autoTransactionsPageEmail. Match, ignore, add, edit, delete and prefill. | Migrate only disabled drafts. No email rule can silently authorize an SMS posting. |
 | L10 | delete_logs | Sync | activityPage, syncClient, delete helpers, debugPage and generatePreviewData. Delete log, purge and undo. | Apply tombstones after dependent rows. A stale client cannot revive a deletion. Keep provider deduplication separate. |
 
+## Hosted storage mapping
+
+Each source table has a PostgreSQL target. The importer (API-05) records every row under its source name in `import_batch_records`, as imported, skipped or error.
+
+| Source table | PostgreSQL target | Not carried over |
+|---|---|---|
+| wallets | `wallets` | Home-page widget layout |
+| categories | `categories`, `category_parents` | `methodAdded` |
+| objectives | `objectives` | - |
+| transactions | `transactions`, `transfer_pairs`, `recurrence_schedules`, `budget_transaction_exclusions`, `transaction_attachments` | Firebase sharing fields and local notification flags |
+| budgets | `budgets`, `budget_wallets`, `budget_categories` | Firebase sharing and member fields |
+| category_budget_limits | `category_budget_limits` | - |
+| associated_titles | `associated_titles` | - |
+| app_settings | `account_settings` | Every key outside the portable allowlist, including secrets, active account and cursors |
+| scanner_templates | `scanner_drafts` | Activation. Drafts are always disabled |
+| delete_logs | `deletion_history` | - |
+
 ## Side effects and bypass paths
 
 | Test | Owner | Action and source | Assertion |
