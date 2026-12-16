@@ -3,6 +3,7 @@ import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/devices_page.dart';
 import '../automations/formats_page.dart';
+import '../automations/rules_page.dart';
 import 'record_editor.dart';
 
 class HostedBudget extends StatelessWidget {
@@ -52,6 +53,15 @@ class HostedBudget extends StatelessWidget {
               categories: data!.categories,
               onExpired: onExpired)));
 
+  Future<void> openRules(BuildContext context) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => RulesPage(
+              api: repository.api,
+              identity: repository.identity,
+              wallets: data!.wallets,
+              categories: data!.categories,
+              onExpired: onExpired)));
+
   @override
   Widget build(BuildContext context) {
     final budget = data;
@@ -90,6 +100,11 @@ class HostedBudget extends StatelessWidget {
               onPressed: budget == null || quitting
                   ? null
                   : () => openFormats(context)),
+          IconButton(
+              tooltip: 'Category rules',
+              icon: const Icon(Icons.rule),
+              onPressed:
+                  budget == null || quitting ? null : () => openRules(context)),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
