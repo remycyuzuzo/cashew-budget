@@ -109,6 +109,13 @@
         "fee": "0"
       }
     ],
+    "objectives": [],
+    "budgets": [],
+    "category_limits": [],
+    "associated_titles": [],
+    "recurrences": [],
+    "scanner_drafts": [],
+    "settings": [],
     "sms_imports": [
       {
         "id": "tx-one",

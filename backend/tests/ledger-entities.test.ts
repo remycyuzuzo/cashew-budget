@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv/dist/2020';
+import formats from 'ajv-formats';
 import { and, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { parse } from 'yaml';
 import { connect, type Database } from '../src/db/client';
 import { transactions, user } from '../src/db/schema';
 import { mutate, mutateAll, mutateBatch } from '../src/ledger/commands';
@@ -14,6 +18,11 @@ import { bootstrap, changesAfter } from '../src/ledger/sync';
 import { correctBalance } from '../src/ledger/transfers';
 
 const url = process.env.TEST_DATABASE_URL;
+const { components } = parse(readFileSync('../contracts/openapi.yaml', 'utf8'));
+const ajv = new Ajv({ strict: false, allErrors: true });
+formats(ajv);
+const contract = (schema: string) => ajv.compile({ components, $ref: '#/components/schemas/' + schema });
+const [isBootstrap, isChanges] = [contract('Bootstrap'), contract('Changes')];
 const options = { skip: !url && 'Requires disposable PostgreSQL' };
 const at = '2026-12-10T15:00:00.000Z';
 const op = () => ({ operation_id: randomUUID() });
@@ -48,6 +57,7 @@ async function assertSynced(db: Database, owner: string) {
   const cache = new Map<string, unknown>();
   for (let cursor = '0', more = true; more;) {
     const page = await changesAfter(db, owner, cursor, 50);
+    assert.ok(isChanges(page), ajv.errorsText(isChanges.errors));
     for (const change of page.changes) {
       const key = `${change.entity}/${change.id}`;
       if (change.op === 'delete') assert.ok(cache.delete(key), 'deleted before it existed: ' + key);
@@ -56,7 +66,9 @@ async function assertSynced(db: Database, owner: string) {
     cursor = page.cursor;
     more = page.has_more;
   }
-  const { cursor, ...snapshot } = await bootstrap(db, owner);
+  const full = await bootstrap(db, owner);
+  assert.ok(isBootstrap(full), ajv.errorsText(isBootstrap.errors));
+  const { cursor, ...snapshot } = full;
   assert.ok(cursor);
   const names: Record<string, string> = { wallets: 'wallet', categories: 'category', transactions: 'transaction',
     sms_imports: 'sms_import', objectives: 'objective', budgets: 'budget', category_limits: 'category_limit',

@@ -486,6 +486,137 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Written' }
         '409': { $ref: '#/components/responses/Failure' }
+  /api/v1/batch:
+    post:
+      description: Applies the commands in order. They commit together or not at all.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Batch' }
+      responses:
+        '200': { $ref: '#/components/responses/WrittenAll' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/transfers:
+    post:
+      description: |
+        Writes a debit and a credit between two wallets of one currency. Both
+        transactions carry the transfer_id. Edit or delete them only here;
+        writing one side through transactions returns linked_transfer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation_id, record]
+              properties:
+                operation_id: { type: string, format: uuid }
+                record:
+                  allOf:
+                    - { $ref: '#/components/schemas/TransferEdit' }
+                    - required: [from_wallet_id, to_wallet_id, currency, amount, occurred_at]
+      responses:
+        '201': { $ref: '#/components/responses/WrittenAll' }
+        '422': { $ref: '#/components/responses/Failure' }
+  /api/v1/transfers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      description: Both sides always share one version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation_id, expected_version, record]
+              properties:
+                operation_id: { type: string, format: uuid }
+                expected_version: { $ref: '#/components/schemas/Version' }
+                record: { $ref: '#/components/schemas/TransferEdit' }
+      responses:
+        '200': { $ref: '#/components/responses/WrittenAll' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+    delete:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Delete' }
+      responses:
+        '200': { $ref: '#/components/responses/WrittenAll' }
+        '409': { $ref: '#/components/responses/Failure' }
+  /api/v1/corrections:
+    post:
+      description: |
+        States the real paid balance of a wallet. The server records the
+        difference as one transaction in the Balance Correction category.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation_id, record]
+              properties:
+                operation_id: { type: string, format: uuid }
+                record:
+                  type: object
+                  additionalProperties: false
+                  required: [wallet_id, balance, occurred_at]
+                  properties:
+                    wallet_id: { $ref: '#/components/schemas/Id' }
+                    balance: { type: string, pattern: '^-?(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$' }
+                    occurred_at: { type: string, format: date-time }
+                    title: { type: string, maxLength: 250 }
+                    note: { type: string, maxLength: 500 }
+      responses:
+        '201': { $ref: '#/components/responses/WrittenAll' }
+        '422':
+          description: Invalid input, or the balance already matches.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+  /api/v1/settings:
+    get:
+      responses:
+        '200':
+          description: Portable preferences that have been set
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Setting' } }
+  /api/v1/settings/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Setting/properties/id' }
+    put:
+      description: Replaces the value. The last write wins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation_id, value]
+              properties:
+                operation_id: { type: string, format: uuid }
+                value: { type: [string, integer, boolean] }
+      responses:
+        '200': { $ref: '#/components/responses/Written' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
   /api/v1/bootstrap:
     get:
       responses:
@@ -525,7 +656,7 @@ components:
       name: resource
       in: path
       required: true
-      schema: { type: string, enum: [wallets, categories, transactions] }
+      schema: { type: string, enum: [wallets, categories, transactions, objectives, budgets, category-limits, associated-titles, recurrences, scanner-drafts] }
   securitySchemes:
     browser: { type: apiKey, in: cookie, name: __Secure-better-auth.session_token }
     phone: { type: http, scheme: bearer, description: 'sms:submit only' }
@@ -535,6 +666,16 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Change' }
+    WrittenAll:
+      description: Every change the request made, in order, including when replayed
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [changes]
+            properties:
+              changes: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Change' } }
     Template:
       description: The format with every version
       content:
@@ -551,21 +692,19 @@ components:
         - { $ref: '#/components/schemas/Wallet' }
         - { $ref: '#/components/schemas/Category' }
         - { $ref: '#/components/schemas/Transaction' }
+        - { $ref: '#/components/schemas/Objective' }
+        - { $ref: '#/components/schemas/Budget' }
+        - { $ref: '#/components/schemas/CategoryLimit' }
+        - { $ref: '#/components/schemas/AssociatedTitle' }
+        - { $ref: '#/components/schemas/Recurrence' }
+        - { $ref: '#/components/schemas/ScannerDraft' }
     Editable:
+      description: |
+        Fields of one resource as its record schema defines them, without id,
+        version and fields marked readOnly. Unknown fields are rejected.
       type: object
       minProperties: 1
-      additionalProperties: false
-      properties:
-        name: { type: string, minLength: 1, maxLength: 250 }
-        currency: { $ref: '#/components/schemas/Currency' }
-        income: { type: boolean }
-        wallet_id: { $ref: '#/components/schemas/Id' }
-        category_id: { $ref: '#/components/schemas/Id' }
-        amount: { $ref: '#/components/schemas/Transaction/properties/amount' }
-        occurred_at: { type: string, format: date-time }
-        title: { type: string, maxLength: 250 }
-        note: { type: string, maxLength: 500 }
-        paid: { type: boolean }
+      propertyNames: { not: { enum: [id, version, source, needs_review, fee, transfer_id, transfer_side, recurrence_id, original_due_at, next_at] } }
     Create:
       type: object
       additionalProperties: false
@@ -573,12 +712,17 @@ components:
       properties:
         operation_id: { type: string, format: uuid }
         record:
-          allOf:
-            - { $ref: '#/components/schemas/Editable' }
-            - oneOf:
-                - required: [name, currency]
-                - required: [name, income]
-                - required: [title, wallet_id, category_id, currency, income, amount, occurred_at]
+          description: |
+            Required fields by resource. wallets: name, currency. categories:
+            name, income. transactions: title, wallet_id, category_id, currency,
+            income, amount, occurred_at. objectives: type, name, target_amount,
+            currency, wallet_id. budgets: name, amount, currency, wallet_id,
+            start_at, end_at. category-limits: budget_id, category_id,
+            wallet_id, amount. associated-titles: category_id, title.
+            recurrences: title, wallet_id, category_id, amount, currency,
+            income, period_unit, period_length, starts_at. Scanner drafts come
+            only from an import.
+          $ref: '#/components/schemas/Editable'
     Edit:
       type: object
       additionalProperties: false
@@ -594,6 +738,62 @@ components:
       properties:
         operation_id: { type: string, format: uuid }
         expected_version: { $ref: '#/components/schemas/Version' }
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [operation_id, commands]
+      properties:
+        operation_id: { type: string, format: uuid }
+        commands:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [method, resource]
+            properties:
+              method: { type: string, enum: [create, update, delete] }
+              resource:
+                anyOf:
+                  - { $ref: '#/components/parameters/Resource/schema' }
+                  - { const: transfers }
+              id:
+                description: Required to update or delete. A create may supply a UUID for later commands to use.
+                $ref: '#/components/schemas/Id'
+              expected_version: { $ref: '#/components/schemas/Version' }
+              record: { $ref: '#/components/schemas/Editable' }
+            oneOf:
+              - properties: { method: { const: create }, id: { format: uuid } }
+                required: [record]
+                not: { required: [expected_version] }
+              - properties: { method: { const: update } }
+                required: [id, expected_version, record]
+              - properties: { method: { const: delete } }
+                required: [id, expected_version]
+                not: { required: [record] }
+    TransferEdit:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        from_wallet_id: { $ref: '#/components/schemas/Id' }
+        to_wallet_id: { $ref: '#/components/schemas/Id' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        amount: { $ref: '#/components/schemas/Positive' }
+        occurred_at: { type: string, format: date-time }
+        title: { type: string, maxLength: 250 }
+        note: { type: string, maxLength: 500 }
+        paid: { type: boolean }
+    Positive:
+      description: RWF amounts have no decimals.
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$'
+      not: { pattern: '^0(\.0+)?$' }
+    Colour: { type: [string, 'null'], maxLength: 32 }
+    Icon: { type: [string, 'null'], maxLength: 120 }
+    Position: { type: integer, minimum: 0, maximum: 1000000 }
+    OptionalId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
     Id: { type: string, minLength: 1, maxLength: 128 }
     Version: { type: string, pattern: '^[1-9][0-9]*$' }
     Cursor: { type: string, pattern: '^(0|[1-9][0-9]*)$' }
@@ -700,6 +900,11 @@ components:
         version: { $ref: '#/components/schemas/Version' }
         name: { type: string, minLength: 1, maxLength: 250 }
         currency: { $ref: '#/components/schemas/Currency' }
+        colour: { $ref: '#/components/schemas/Colour' }
+        icon_name: { $ref: '#/components/schemas/Icon' }
+        position: { $ref: '#/components/schemas/Position' }
+        currency_format: { type: [string, 'null'], maxLength: 32 }
+        decimals: { type: integer, minimum: 0, maximum: 2 }
     Category:
       type: object
       additionalProperties: false
@@ -709,7 +914,17 @@ components:
         version: { $ref: '#/components/schemas/Version' }
         name: { type: string, minLength: 1, maxLength: 250 }
         income: { type: boolean }
+        colour: { $ref: '#/components/schemas/Colour' }
+        icon_name: { $ref: '#/components/schemas/Icon' }
+        emoji_icon_name: { $ref: '#/components/schemas/Icon' }
+        position: { $ref: '#/components/schemas/Position' }
+        parent_category_id:
+          description: Set on a subcategory. There are only two levels.
+          $ref: '#/components/schemas/OptionalId'
     Transaction:
+      description: |
+        Categories 0 and 0-income hold balance corrections and transfers. Leave
+        them out of spending totals. Optional links are omitted when unset.
       type: object
       additionalProperties: false
       required: [id, version, wallet_id, category_id, title, amount, currency, income, paid, occurred_at, note, source, needs_review, fee]
@@ -736,6 +951,18 @@ components:
             included in amount. Null means the message stated no fee.
           type: [string, 'null']
           pattern: '^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$'
+        subcategory_id: { $ref: '#/components/schemas/OptionalId' }
+        objective_id: { $ref: '#/components/schemas/OptionalId' }
+        objective_loan_id: { $ref: '#/components/schemas/OptionalId' }
+        budget_id: { $ref: '#/components/schemas/OptionalId' }
+        kind:
+          description: Money lent or borrowed. It counts while paid and becomes unpaid once settled.
+          enum: [credit, debt, null]
+        skipped: { type: boolean }
+        transfer_id: { type: string, format: uuid, readOnly: true }
+        transfer_side: { type: string, enum: [debit, credit], readOnly: true }
+        recurrence_id: { $ref: '#/components/schemas/Id' }
+        original_due_at: { type: string, format: date-time, readOnly: true }
       allOf:
         - if: { properties: { currency: { const: RWF } } }
           then:
@@ -745,6 +972,151 @@ components:
         - if: { properties: { income: { const: true } } }
           then: { properties: { amount: { pattern: '^[0-9]' } } }
           else: { properties: { amount: { pattern: '^-' } } }
+    Objective:
+      description: |
+        A goal or a long-term loan. The type never changes. A loan target of 0
+        means it has no fixed total.
+      type: object
+      additionalProperties: false
+      required: [id, version, name, type, target_amount, currency, wallet_id, income, position, colour, icon_name, emoji_icon_name, pinned, archived, end_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        type: { type: string, enum: [goal, loan, savings] }
+        target_amount: { type: string, pattern: '^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        income: { type: boolean }
+        position: { $ref: '#/components/schemas/Position' }
+        colour: { $ref: '#/components/schemas/Colour' }
+        icon_name: { $ref: '#/components/schemas/Icon' }
+        emoji_icon_name: { $ref: '#/components/schemas/Icon' }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        end_at: { type: [string, 'null'], format: date-time }
+    Budget:
+      description: |
+        Currency and direction never change. Empty wallet and category lists mean
+        all of them. Deleting a budget deletes its category limits.
+      type: object
+      additionalProperties: false
+      required: [id, version, name, amount, currency, wallet_id, income, start_at, end_at, archived, pinned, position, added_transactions_only, absolute_limit, period_unit, period_length, filters, colour, wallet_ids, category_ids, excluded_category_ids, excluded_transaction_ids]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        amount: { $ref: '#/components/schemas/Positive' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        income: { type: boolean }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        archived: { type: boolean }
+        pinned: { type: boolean }
+        position: { $ref: '#/components/schemas/Position' }
+        added_transactions_only: { type: boolean }
+        absolute_limit: { type: boolean }
+        period_unit: { enum: [day, week, month, year, null] }
+        period_length: { type: [integer, 'null'], minimum: 1, maximum: 1000 }
+        filters:
+          description: Empty means the defaults. Otherwise each filter is on or off.
+          type: object
+          propertyNames: { enum: [added_to_other_budget, shared_to_other_budget, include_income, include_debt_and_credit, added_to_objective, default, include_balance_correction] }
+          additionalProperties: { type: boolean }
+        colour: { $ref: '#/components/schemas/Colour' }
+        wallet_ids: { type: array, maxItems: 100, uniqueItems: true, items: { $ref: '#/components/schemas/Id' } }
+        category_ids: { type: array, maxItems: 200, uniqueItems: true, items: { $ref: '#/components/schemas/Id' } }
+        excluded_category_ids: { type: array, maxItems: 200, uniqueItems: true, items: { $ref: '#/components/schemas/Id' } }
+        excluded_transaction_ids: { type: array, maxItems: 500, uniqueItems: true, items: { $ref: '#/components/schemas/Id' } }
+    CategoryLimit:
+      description: |
+        Only the amount can change. Currency and direction follow the budget.
+      type: object
+      additionalProperties: false
+      required: [id, version, budget_id, category_id, wallet_id, amount, currency, income]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        budget_id: { $ref: '#/components/schemas/Id' }
+        category_id: { $ref: '#/components/schemas/Id' }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        amount: { type: string, pattern: '^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$' }
+        currency: { $ref: '#/components/schemas/Currency', readOnly: true }
+        income: { type: boolean, readOnly: true }
+    AssociatedTitle:
+      description: |
+        A title that suggests its category.
+      type: object
+      additionalProperties: false
+      required: [id, version, category_id, income, title, position, exact_match]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        category_id: { $ref: '#/components/schemas/Id' }
+        income: { type: boolean, readOnly: true }
+        title: { type: string, minLength: 1, maxLength: 250 }
+        position: { $ref: '#/components/schemas/Position' }
+        exact_match: { type: boolean }
+    Recurrence:
+      description: |
+        The server adds one unpaid transaction per due date and keeps one upcoming
+        entry visible. The timing never changes: delete the schedule and create
+        another instead. Edits also reach upcoming unpaid entries, and deleting
+        the schedule removes those.
+      type: object
+      additionalProperties: false
+      required: [id, version, title, note, currency, wallet_id, category_id, subcategory_id, objective_id, amount, income, kind, period_unit, period_length, starts_at, next_at, ends_at, active]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        title: { type: string, maxLength: 250 }
+        note: { type: string, maxLength: 500 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        category_id: { $ref: '#/components/schemas/Id' }
+        subcategory_id: { $ref: '#/components/schemas/OptionalId' }
+        objective_id: { $ref: '#/components/schemas/OptionalId' }
+        amount: { $ref: '#/components/schemas/Transaction/properties/amount' }
+        income: { type: boolean }
+        kind: { type: string, enum: [repetitive, subscription] }
+        period_unit: { type: string, enum: [day, week, month, year] }
+        period_length: { type: integer, minimum: 1, maximum: 1000 }
+        starts_at: { type: string, format: date-time }
+        next_at:
+          description: Due date of the newest entry. The next one is added once it passes.
+          type: string
+          format: date-time
+          readOnly: true
+        ends_at: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+    ScannerDraft:
+      description: |
+        An imported email scanner, kept disabled for reference. It can only be
+        deleted.
+      type: object
+      additionalProperties: false
+      required: [id, version, name, source, definition, wallet_id, category_id, income, enabled]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        version: { $ref: '#/components/schemas/Version' }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        source: { const: legacy_email }
+        definition: { type: object }
+        wallet_id: { $ref: '#/components/schemas/Id' }
+        category_id: { $ref: '#/components/schemas/Id' }
+        income: { type: boolean }
+        enabled: { const: false }
+    Setting:
+      description: |
+        A portable preference. Its ID is the key.
+      type: object
+      additionalProperties: false
+      required: [id, version, value]
+      properties:
+        id: { type: string, enum: [theme, locale, first_day_of_week, date_format, number_format, show_cents, show_expense_total] }
+        version: { $ref: '#/components/schemas/Version' }
+        value: { type: [string, integer, boolean] }
     SmsImport:
       description: |
         Immutable origin of an automated transaction, sent after it and with
@@ -1230,20 +1602,27 @@ components:
     Bootstrap:
       type: object
       additionalProperties: false
-      required: [wallets, categories, transactions, sms_imports, cursor]
+      required: [wallets, categories, transactions, sms_imports, objectives, budgets, category_limits, associated_titles, recurrences, scanner_drafts, settings, cursor]
       properties:
         cursor: { $ref: '#/components/schemas/Cursor' }
         wallets: { type: array, items: { $ref: '#/components/schemas/Wallet' } }
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         transactions: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
         sms_imports: { type: array, items: { $ref: '#/components/schemas/SmsImport' } }
+        objectives: { type: array, items: { $ref: '#/components/schemas/Objective' } }
+        budgets: { type: array, items: { $ref: '#/components/schemas/Budget' } }
+        category_limits: { type: array, items: { $ref: '#/components/schemas/CategoryLimit' } }
+        associated_titles: { type: array, items: { $ref: '#/components/schemas/AssociatedTitle' } }
+        recurrences: { type: array, items: { $ref: '#/components/schemas/Recurrence' } }
+        scanner_drafts: { type: array, items: { $ref: '#/components/schemas/ScannerDraft' } }
+        settings: { type: array, items: { $ref: '#/components/schemas/Setting' } }
     Change:
       type: object
       additionalProperties: false
       required: [op, entity, id, version]
       properties:
         op: { type: string, enum: [upsert, delete] }
-        entity: { type: string, enum: [wallet, category, transaction, sms_import] }
+        entity: { type: string, enum: [wallet, category, transaction, sms_import, objective, budget, category_limit, associated_title, recurrence, scanner_draft, setting] }
         id: { $ref: '#/components/schemas/Id' }
         version: { $ref: '#/components/schemas/Version' }
         record: { type: object }
@@ -1264,6 +1643,27 @@ components:
           - properties:
               entity: { const: sms_import }
               record: { $ref: '#/components/schemas/SmsImport' }
+          - properties:
+              entity: { const: objective }
+              record: { $ref: '#/components/schemas/Objective' }
+          - properties:
+              entity: { const: budget }
+              record: { $ref: '#/components/schemas/Budget' }
+          - properties:
+              entity: { const: category_limit }
+              record: { $ref: '#/components/schemas/CategoryLimit' }
+          - properties:
+              entity: { const: associated_title }
+              record: { $ref: '#/components/schemas/AssociatedTitle' }
+          - properties:
+              entity: { const: recurrence }
+              record: { $ref: '#/components/schemas/Recurrence' }
+          - properties:
+              entity: { const: scanner_draft }
+              record: { $ref: '#/components/schemas/ScannerDraft' }
+          - properties:
+              entity: { const: setting }
+              record: { $ref: '#/components/schemas/Setting' }
     Changes:
       type: object
       additionalProperties: false
