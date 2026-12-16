@@ -125,15 +125,28 @@ test('device credentials are one-time, owner-bound, scoped, expiring and immedia
       assert.equal((await call('GET', cookieA)).status, 200,
         'An unexpired session can still list devices');
 
-      const captured: string[] = [];
-      const original = console.error;
-      console.error = (...values: unknown[]) => captured.push(values.join(' '));
+      const live = (await devices.issue(ownerA, draft)).token;
+      const output: unknown[][] = [];
+      const methods = ['log', 'info', 'warn', 'error', 'debug'] as const;
+      const originals = methods.map(name => console[name]);
+      methods.forEach(name => { console[name] = (...values: unknown[]) => { output.push(values); }; });
       try {
-        await devices.authorize(new Headers({ authorization: 'Bearer csh_sms_' + 'x'.repeat(43) }));
+        for (const token of [live, issued.token, expired.token, live + 'x']) {
+          await devices.authorize(new Headers({ authorization: `Bearer ${token}` }));
+        }
+        const unavailable = createDeviceHandler({ origin, identify: auth.identity, devices: {
+          ...devices, issue: async () => { throw new Error(`database failure ${live}`); },
+        } });
+        await db.update(session).set({ createdAt: new Date() }).where(eq(session.userId, ownerA));
+        const failure = await unavailable(new Request(origin + '/api/v1/devices', {
+          method: 'POST', headers: { origin, cookie: cookieA, 'content-type': 'application/json' },
+          body: JSON.stringify(draft),
+        }));
+        assert.deepEqual([failure.status, await failure.json()], [503, { error: 'unavailable' }]);
       } finally {
-        console.error = original;
+        methods.forEach((name, index) => { console[name] = originals[index]; });
       }
-      assert.ok(!captured.join('\n').includes(issued.token));
+      assert.deepEqual(output, [], 'Credentials and internal errors never reach the logs');
     } finally {
       const owners = [ownerA, ownerB].filter(Boolean);
       if (owners.length) await db.delete(user).where(inArray(user.id, owners));
