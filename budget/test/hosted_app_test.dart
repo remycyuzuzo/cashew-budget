@@ -210,7 +210,7 @@ void main() {
       if (r.url.path.endsWith('/me'))
         return ok(
             {'id': account, 'email': account, 'timezone': 'Africa/Kigali'});
-      if (r.url.path.endsWith('/devices')) return ok([]);
+      if (RegExp(r'/(devices|templates)$').hasMatch(r.url.path)) return ok([]);
       if (r.url.path.endsWith('/changes'))
         return ok({'cursor': '3', 'has_more': false, 'changes': []});
       if (r.url.path.endsWith('/bootstrap'))
@@ -252,6 +252,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.last, 'GET /api/v1/devices');
     expect(find.text('No devices yet.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Message formats'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'GET /api/v1/templates');
+    expect(find.textContaining('No formats yet.'), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh budget'));

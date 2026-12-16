@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/devices_page.dart';
+import '../automations/formats_page.dart';
 import 'record_editor.dart';
 
 class HostedBudget extends StatelessWidget {
@@ -42,6 +43,15 @@ class HostedBudget extends StatelessWidget {
               wallets: data!.wallets,
               onExpired: onExpired)));
 
+  Future<void> openFormats(BuildContext context) =>
+      Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => FormatsPage(
+              api: repository.api,
+              identity: repository.identity,
+              wallets: data!.wallets,
+              categories: data!.categories,
+              onExpired: onExpired)));
+
   @override
   Widget build(BuildContext context) {
     final budget = data;
@@ -74,6 +84,12 @@ class HostedBudget extends StatelessWidget {
               onPressed: budget == null || quitting
                   ? null
                   : () => openDevices(context)),
+          IconButton(
+              tooltip: 'Message formats',
+              icon: const Icon(Icons.sms_outlined),
+              onPressed: budget == null || quitting
+                  ? null
+                  : () => openFormats(context)),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
