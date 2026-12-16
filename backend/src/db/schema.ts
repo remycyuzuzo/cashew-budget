@@ -165,6 +165,9 @@ export const recurrenceSchedules = pgTable('recurrence_schedules', {
   nextAt: instant('next_at').notNull(),
   endsAt: instant('ends_at'),
   active: boolean().notNull().default(true),
+  kind: text().notNull().default('repetitive'),
+  subcategoryId: varchar('subcategory_id', { length: 128 }),
+  objectiveId: varchar('objective_id', { length: 128 }),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),
   unique('owner_recurrence_direction_currency').on(t.userId, t.id, t.currency, t.income),
@@ -172,6 +175,11 @@ export const recurrenceSchedules = pgTable('recurrence_schedules', {
     foreignColumns: [wallets.userId, wallets.id, wallets.currency], name: 'recurrence_own_wallet' }),
   foreignKey({ columns: [t.userId, t.categoryId, t.income],
     foreignColumns: [categories.userId, categories.id, categories.income], name: 'recurrence_own_category' }),
+  foreignKey({ columns: [t.userId, t.subcategoryId, t.income],
+    foreignColumns: [categories.userId, categories.id, categories.income], name: 'recurrence_own_subcategory' }),
+  foreignKey({ columns: [t.userId, t.objectiveId],
+    foreignColumns: [objectives.userId, objectives.id], name: 'recurrence_own_objective' }),
+  check('recurrence_kind', sql`${t.kind} in ('repetitive','subscription')`),
   check('recurrence_version', sql`${t.version} > 0`),
   check('recurrence_period', sql`${t.periodUnit} in ('day','week','month','year') AND ${t.periodLength} > 0`),
   check('recurrence_dates', sql`${t.endsAt} IS NULL OR ${t.endsAt} >= ${t.startsAt}`),
@@ -219,6 +227,9 @@ export const transactions = pgTable('transactions', {
   transferSide: text('transfer_side'),
   recurrenceId: varchar('recurrence_id', { length: 128 }),
   originalDueAt: instant('original_due_at'),
+  kind: text(),
+  skipped: boolean().notNull().default(false),
+  budgetId: varchar('budget_id', { length: 128 }),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),
   foreignKey({ columns: [t.userId, t.walletId, t.currency],
@@ -236,6 +247,13 @@ export const transactions = pgTable('transactions', {
   foreignKey({ columns: [t.userId, t.recurrenceId, t.currency, t.income],
     foreignColumns: [recurrenceSchedules.userId, recurrenceSchedules.id,
       recurrenceSchedules.currency, recurrenceSchedules.income], name: 'own_recurrence_schedule' }),
+  foreignKey({ columns: [t.userId, t.budgetId],
+    foreignColumns: [budgets.userId, budgets.id], name: 'own_budget' }),
+  // Deleted rows count too, so a removed occurrence or leg is never created again.
+  uniqueIndex('recurrence_occurrence').on(t.userId, t.recurrenceId, t.originalDueAt)
+    .where(sql`${t.recurrenceId} IS NOT NULL`),
+  uniqueIndex('transfer_leg').on(t.userId, t.transferId, t.transferSide)
+    .where(sql`${t.transferId} IS NOT NULL`),
   index('ledger_by_wallet_time').on(t.userId, t.walletId, t.occurredAt),
   check('transaction_version', sql`${t.version} > 0`),
   check('transaction_source', sql`${t.source} in ('manual','sms')`),
@@ -244,6 +262,8 @@ export const transactions = pgTable('transactions', {
     scale(${t.amount}) <= CASE WHEN ${t.currency} = 'RWF' THEN 0 ELSE 2 END`),
   check('fee_precision', sql`${t.fee} >= 0 AND ${t.fee} < 1e18 AND
     scale(${t.fee}) <= CASE WHEN ${t.currency} = 'RWF' THEN 0 ELSE 2 END`),
+  check('transaction_kind', sql`${t.kind} in ('credit','debt')`),
+  check('recurrence_due_date', sql`${t.recurrenceId} IS NULL OR ${t.originalDueAt} IS NOT NULL`),
   check('transfer_fields', sql`(${t.transferId} IS NULL AND ${t.transferSide} IS NULL)
     OR (${t.transferId} IS NOT NULL AND ${t.transferSide} in ('debit','credit'))`),
 ]);
@@ -272,6 +292,7 @@ export const operations = pgTable('operations', {
   id: uuid().notNull(),
   fingerprint: text().notNull(),
   cursor: bigint({ mode: 'bigint' }).notNull(),
+  firstCursor: bigint('first_cursor', { mode: 'bigint' }),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),
   foreignKey({ columns: [t.userId, t.cursor], foreignColumns: [changes.userId, changes.cursor] })
@@ -389,9 +410,11 @@ export const accountSettings = pgTable('account_settings', {
   userId: userId(),
   key: varchar({ length: 64 }).notNull(),
   value: jsonb().notNull(),
+  version: bigint({ mode: 'bigint' }).notNull().default(sql`1`),
   updatedAt: instant('updated_at').defaultNow().notNull(),
 }, t => [
   primaryKey({ columns: [t.userId, t.key] }),
+  check('portable_setting_version', sql`${t.version} > 0`),
   check('portable_setting_key', sql`${t.key} in
     ('theme','locale','first_day_of_week','date_format','number_format','show_cents','show_expense_total')`),
   check('portable_setting_value', sql`jsonb_typeof(${t.value}) in ('string','number','boolean','object')`),
@@ -498,6 +521,7 @@ export const importBatchRecords = pgTable('import_batch_records', {
   targetId: varchar('target_id', { length: 128 }),
   status: text().notNull(),
   errorCode: varchar('error_code', { length: 80 }),
+  payload: jsonb(),
 }, t => [
   primaryKey({ columns: [t.userId, t.batchId, t.entity, t.sourceId] }),
   foreignKey({ columns: [t.userId, t.batchId], foreignColumns: [importBatches.userId, importBatches.id],
@@ -505,11 +529,12 @@ export const importBatchRecords = pgTable('import_batch_records', {
   check('import_record_entity', sql`${t.entity} in
     ('wallets','categories','objectives','transactions','budgets','category_budget_limits',
      'associated_titles','app_settings','scanner_templates','delete_logs')`),
-  check('import_record_status', sql`${t.status} in ('imported','skipped','error')`),
+  check('import_record_status', sql`${t.status} in ('staged','imported','skipped','error')`),
   check('import_record_result', sql`(${t.status} = 'imported' AND ${t.targetId} IS NOT NULL
     AND ${t.errorCode} IS NULL) OR (${t.status} = 'skipped' AND ${t.targetId} IS NULL
     AND ${t.errorCode} IS NULL) OR (${t.status} = 'error' AND ${t.targetId} IS NULL
-    AND ${t.errorCode} IS NOT NULL)`),
+    AND ${t.errorCode} IS NOT NULL) OR (${t.status} = 'staged' AND ${t.targetId} IS NULL
+    AND ${t.errorCode} IS NULL AND ${t.payload} IS NOT NULL)`),
 ]);
 
 // A phone credential is submit-only. Store only the token hash; the random

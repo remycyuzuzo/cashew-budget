@@ -149,7 +149,7 @@ test('all legacy tables map to owned hosted records without breaking SMS links',
         [owner, transferId],
       );
       await client.query(
-        `UPDATE transactions SET recurrence_id = 'monthly-one', objective_id = 'goal-one'
+        `UPDATE transactions SET recurrence_id = 'monthly-one', original_due_at = occurred_at, objective_id = 'goal-one'
          WHERE user_id = $1 AND id = 'scheduled-one'`,
         [owner],
       );
