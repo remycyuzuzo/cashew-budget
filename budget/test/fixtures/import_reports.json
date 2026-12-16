@@ -1,0 +1,334 @@
+{
+ "blocked": {
+  "ready": false,
+  "errors": 1,
+  "issues": [
+   {
+    "code": "unsupported_currency",
+    "level": "error",
+    "table": "wallets",
+    "source_id": "old"
+   }
+  ],
+  "tables": {
+   "budgets": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "wallets": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 3,
+    "imported": 3,
+    "received": 3
+   },
+   "categories": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 2,
+    "imported": 2,
+    "received": 2
+   },
+   "objectives": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "delete_logs": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "app_settings": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "transactions": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 304,
+    "imported": 304,
+    "received": 304
+   },
+   "associated_titles": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "scanner_templates": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "category_budget_limits": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   }
+  },
+  "balances": [
+   {
+    "paid": {
+     "source": "7000",
+     "target": "7000"
+    },
+    "matches": true,
+    "currency": "RWF",
+    "upcoming": {
+     "source": "-500",
+     "target": "-500"
+    },
+    "wallet_id": "0"
+   },
+   {
+    "paid": {
+     "source": "-12.50",
+     "target": "-12.50"
+    },
+    "matches": true,
+    "currency": "USD",
+    "upcoming": {
+     "source": "0.00",
+     "target": "0.00"
+    },
+    "wallet_id": "card"
+   }
+  ],
+  "warnings": 0
+ },
+ "step": {
+  "ready": false,
+  "errors": 1,
+  "issues": [
+   {
+    "code": "missing_reference",
+    "level": "error",
+    "table": "transactions",
+    "source_id": "euro"
+   }
+  ],
+  "tables": {
+   "budgets": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "wallets": {
+    "skipped": 0,
+    "excluded": 1,
+    "expected": 3,
+    "imported": 2,
+    "received": 3
+   },
+   "categories": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 2,
+    "imported": 2,
+    "received": 2
+   },
+   "objectives": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "delete_logs": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "app_settings": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "transactions": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 304,
+    "imported": 304,
+    "received": 304
+   },
+   "associated_titles": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "scanner_templates": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "category_budget_limits": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   }
+  },
+  "balances": [
+   {
+    "paid": {
+     "source": "7000",
+     "target": "7000"
+    },
+    "matches": true,
+    "currency": "RWF",
+    "upcoming": {
+     "source": "-500",
+     "target": "-500"
+    },
+    "wallet_id": "0"
+   },
+   {
+    "paid": {
+     "source": "-12.50",
+     "target": "-12.50"
+    },
+    "matches": true,
+    "currency": "USD",
+    "upcoming": {
+     "source": "0.00",
+     "target": "0.00"
+    },
+    "wallet_id": "card"
+   }
+  ],
+  "warnings": 0
+ },
+ "ready": {
+  "ready": true,
+  "errors": 0,
+  "issues": [],
+  "tables": {
+   "budgets": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "wallets": {
+    "skipped": 0,
+    "excluded": 1,
+    "expected": 3,
+    "imported": 2,
+    "received": 3
+   },
+   "categories": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 2,
+    "imported": 2,
+    "received": 2
+   },
+   "objectives": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "delete_logs": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "app_settings": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "transactions": {
+    "skipped": 0,
+    "excluded": 1,
+    "expected": 304,
+    "imported": 303,
+    "received": 304
+   },
+   "associated_titles": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "scanner_templates": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   },
+   "category_budget_limits": {
+    "skipped": 0,
+    "excluded": 0,
+    "expected": 1,
+    "imported": 1,
+    "received": 1
+   }
+  },
+  "balances": [
+   {
+    "paid": {
+     "source": "7000",
+     "target": "7000"
+    },
+    "matches": true,
+    "currency": "RWF",
+    "upcoming": {
+     "source": "-500",
+     "target": "-500"
+    },
+    "wallet_id": "0"
+   },
+   {
+    "paid": {
+     "source": "-12.50",
+     "target": "-12.50"
+    },
+    "matches": true,
+    "currency": "USD",
+    "upcoming": {
+     "source": "0.00",
+     "target": "0.00"
+    },
+    "wallet_id": "card"
+   }
+  ],
+  "warnings": 0
+ }
+}
