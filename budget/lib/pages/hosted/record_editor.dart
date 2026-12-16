@@ -85,7 +85,8 @@ class _RecordEditorState extends State<RecordEditor> {
       'Payment time ${moment(entry.occurredAt)}',
       fee == null
           ? 'Fee not stated'
-          : 'Fee ${Money.display(fee.minor, fee.currency)}, not included in the amount',
+          : 'Fee ${Money.display(fee.minor, fee.currency)}'
+              '${entry.income ? '' : ', included in the amount'}',
       if (source != null)
         switch (source.strategy) {
           'contact' => 'Category chosen by a contact',
