@@ -13,3 +13,10 @@
 - Files · budget/lib/pages/automations, budget/lib/pages/hosted/{hosted_budget,record_editor}.dart, budget/test/{hosted_app,rules_page}_test.dart
 - Evidence · 14 widget tests passed (inbox, hosted_app, rules, formats, devices), including opening the inbox by keyboard and the phone menu at 360x640; dart analyze adds no errors. Not checked in a real browser or with a real screen reader.
 - Next · Labels are English only: the hosted app has no localization set up. Get Remy's choice on translating or staying English. The UX-05 import entry is tracked under WEB-06.
+
+## 2026-12-16T20:43:39.871Z | done | ux
+
+- Work · Remy decided on 2026-12-16 to keep the hosted app in English, so labels stay untranslated. Navigation, inbox count and accessibility work is in 0e91123b.
+- Files · docs/checkpoints/WEB-05.md
+- Evidence · 14 widget tests passed at 0e91123b; dart analyze adds no errors. Not checked in a real browser or with a real screen reader.
+- Next · QA-04 covers the real browser. The import menu entry is tracked under WEB-06.
