@@ -208,4 +208,187 @@ void main() {
         throwsA(
             isA<ApiFailure>().having((e) => e.sessionEnded, 'expired', true)));
   });
+  // Recorded from the real server: creates, edits and deletions of every kind.
+  final feed =
+      jsonDecode(File('test/fixtures/sync_feed.json').readAsStringSync())
+          as Json;
+  final feedSnapshot = feed['bootstrap'] as Json;
+  final feedChanges = (feed['changes'] as List).cast<Json>();
+  Json emptyBudget(String cursor) => {
+        for (final entry in feedSnapshot.entries)
+          entry.key: entry.value is List ? [] : cursor
+      };
+  Map<String, Json> contents(BudgetSnapshot data) =>
+      {for (final r in data.records) '${r.kind.wire}/${r.id}': r.toJson()};
+
+  test('a clean download equals every change applied one at a time', () async {
+    expect({for (final c in feedChanges) c['entity']},
+        {for (final kind in RecordKind.values) kind.wire});
+    final fresh = HostedCache(owner.id, NativeDatabase.memory());
+    final steps = HostedCache(owner.id, NativeDatabase.memory());
+    addTearDown(fresh.close);
+    addTearDown(steps.close);
+    await fresh.replace(BudgetSnapshot.fromJson(feedSnapshot));
+    await steps.replace(BudgetSnapshot.fromJson(emptyBudget('0')));
+    for (final (index, change) in feedChanges.indexed) {
+      // Each step also checks every reference, so any page boundary is safe.
+      await steps.apply(
+          '$index',
+          ChangePage.fromJson({
+            'cursor': '${index + 1}',
+            'has_more': index + 1 < feedChanges.length,
+            'changes': [change]
+          }));
+    }
+    final clean = await fresh.snapshot(), incremental = await steps.snapshot();
+    expect(incremental.cursor, clean.cursor);
+    expect(contents(incremental), contents(clean));
+    final served = {
+      for (final list in feedSnapshot.values.whereType<List>()) ...list
+    };
+    expect(clean.records.length, served.length);
+    expect(contents(clean).values, unorderedEquals(served));
+
+    Map<String, BigInt> sums(Iterable<ServerTransaction> rows) {
+      final totals = <String, BigInt>{};
+      for (final t in rows) {
+        totals.update(t.walletId, (v) => v + t.amount.minor,
+            ifAbsent: () => t.amount.minor);
+      }
+      return totals;
+    }
+
+    final rows = clean.transactions;
+    final savings = clean.wallets.singleWhere((w) => w.name == 'Savings').id;
+    final paid = sums(rows.where((t) => t.paid));
+    // Meal 2,500, loan 5,000, SMS 1,050 and transfer 3,000 leave the wallet.
+    expect(paid, {'0': BigInt.from(-11550), savings: BigInt.from(10000)});
+    expect(
+        sums(rows.where((t) => t.countsInTotals)), {'0': BigInt.from(-8550)});
+    expect(rows.singleWhere((t) => t.title == 'Book').amount.decimal,
+        '-9007199254740993.01');
+    final legs = rows.where((t) => t.transferId != null).toList();
+    expect({for (final t in legs) t.transferSide}, {'debit', 'credit'});
+    expect(legs.fold(BigInt.zero, (v, t) => v + t.amount.minor), BigInt.zero);
+    expect(rows.where((t) => t.recurrenceId != null && !t.paid), isNotEmpty);
+    final budget = clean.budgets.single;
+    expect(budget.categoryIds, [clean.categoryLimits.single.categoryId]);
+    expect(budget.amount.decimal, '60000');
+    expect(clean.settings, {'theme': 'light', 'show_cents': false});
+  });
+  test('a missing parent of any kind rejects the whole page', () async {
+    final cache = HostedCache(owner.id, NativeDatabase.memory());
+    addTearDown(cache.close);
+    final data = BudgetSnapshot.fromJson(feedSnapshot);
+    await cache.replace(data);
+    final before = contents(await cache.snapshot());
+    final next = '${int.parse(data.cursor) + 1}';
+    final lunch = data.categories.singleWhere((c) => c.parentId != null);
+    for (final ServerRecord parent in [
+      data.wallets.first,
+      data.categories.singleWhere((c) => c.id == lunch.parentId),
+      lunch,
+      data.budgets.single,
+      ...data.objectives,
+    ]) {
+      await expectLater(
+          cache.apply(
+              data.cursor,
+              ChangePage.fromJson({
+                'cursor': next,
+                'has_more': false,
+                'changes': [
+                  {
+                    'op': 'delete',
+                    'entity': parent.kind.wire,
+                    'id': parent.id,
+                    'version': '9'
+                  }
+                ]
+              })),
+          throwsFormatException,
+          reason: parent.kind.wire);
+    }
+    expect(await cache.cursor(), data.cursor);
+    expect(contents(await cache.snapshot()), before);
+  });
+  test('an activated import expires the cursor and replaces the whole budget',
+      () async {
+    final cache = HostedCache(owner.id, NativeDatabase.memory());
+    addTearDown(cache.close);
+    await cache.replace(BudgetSnapshot.fromJson(fixtures['bootstrap']));
+    final current = feedSnapshot['cursor'] as String;
+    final asked = <String>[];
+    var offline = true;
+    final mock = MockClient((r) async {
+      final after = r.url.queryParameters['after'];
+      asked.add(after ?? 'bootstrap');
+      if (after == current)
+        return http.Response(
+            jsonEncode({'cursor': current, 'has_more': false, 'changes': []}),
+            200);
+      if (after != null)
+        return http.Response('{"error":"invalid_cursor"}', 410);
+      if (offline) throw http.ClientException('offline');
+      return http.Response.bytes(utf8.encode(jsonEncode(feedSnapshot)), 200);
+    });
+    final repo = HostedRepository(
+        owner, BudgetApi(mock, Uri.parse('https://example.invalid')), cache);
+    await expectLater(repo.refresh(), throwsA(isA<ApiFailure>()));
+    expect((await cache.snapshot()).transactions.single.id, 'tx-one',
+        reason: 'The old budget stays until the new one has arrived');
+    offline = false;
+    final imported = await repo.refresh();
+    expect(contents(imported), contents(BudgetSnapshot.fromJson(feedSnapshot)));
+    expect(imported.transactions.any((t) => t.id == 'tx-one'), isFalse);
+    expect((await repo.refresh()).cursor, current);
+    expect(asked, ['3', 'bootstrap', '3', 'bootstrap', current]);
+  });
+  test('an unknown record type recovers with a full download', () async {
+    final cache = HostedCache(owner.id, NativeDatabase.memory());
+    addTearDown(cache.close);
+    await cache.replace(BudgetSnapshot.fromJson(emptyBudget('0')));
+    final calls = <String>[];
+    final mock = MockClient((r) async {
+      calls.add(r.url.path);
+      return http.Response.bytes(
+          utf8.encode(jsonEncode(r.url.path.endsWith('changes')
+              ? {
+                  'cursor': '1',
+                  'has_more': false,
+                  'changes': [
+                    {
+                      'op': 'upsert',
+                      'entity': 'from_a_later_version',
+                      'id': 'x',
+                      'version': '1',
+                      'record': {'id': 'x', 'version': '1'}
+                    }
+                  ]
+                }
+              : {...feedSnapshot, 'later_list': []})),
+          200);
+    });
+    final repo = HostedRepository(
+        owner, BudgetApi(mock, Uri.parse('https://example.invalid')), cache);
+    expect((await repo.refresh()).cursor, feedSnapshot['cursor']);
+    expect(calls, ['/api/v1/changes', '/api/v1/bootstrap']);
+  });
+  test('a cache from the first version downloads everything again', () async {
+    final scratch = Directory.systemTemp.createTempSync('cashew-upgrade-');
+    final file = File('${scratch.path}/hosted.sqlite');
+    var cache = HostedCache(owner.id, NativeDatabase(file));
+    try {
+      await cache.replace(BudgetSnapshot.fromJson(fixtures['bootstrap']));
+      await cache.customStatement('PRAGMA user_version = 1');
+      await cache.close();
+      cache = HostedCache(owner.id, NativeDatabase(file));
+      expect(await cache.cursor(), isNull);
+      await cache.replace(BudgetSnapshot.fromJson(feedSnapshot));
+      expect(await cache.cursor(), feedSnapshot['cursor']);
+    } finally {
+      await cache.close();
+      scratch.deleteSync(recursive: true);
+    }
+  });
 }

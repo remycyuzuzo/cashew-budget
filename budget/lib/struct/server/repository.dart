@@ -25,6 +25,9 @@ class HostedRepository {
         }
       } on ApiFailure catch (e) {
         if (e.status != 410) rethrow;
+      } on FormatException {
+        // A change this version cannot read or place. The failed page was not
+        // saved, and a full download leaves out what is unknown.
       }
     }
     final data = await api.bootstrap(identity.id);

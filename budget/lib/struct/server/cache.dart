@@ -8,7 +8,7 @@ class HostedCache extends GeneratedDatabase {
   final String owner;
   HostedCache(this.owner, QueryExecutor executor) : super(executor);
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
   @override
@@ -17,6 +17,10 @@ class HostedCache extends GeneratedDatabase {
             'CREATE TABLE meta(owner TEXT PRIMARY KEY, cursor TEXT NOT NULL)');
         await customStatement(
             'CREATE TABLE records(kind TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(kind,id))');
+      }, onUpgrade: (_, __, ___) async {
+        // Version 1 dropped fields it did not know. Download everything again.
+        await customStatement('DELETE FROM records');
+        await customStatement('DELETE FROM meta');
       });
 
   Future<String?> cursor() async {
@@ -36,12 +40,7 @@ class HostedCache extends GeneratedDatabase {
         await cursor();
         await customStatement('DELETE FROM records');
         final seen = <(RecordKind, String)>{};
-        for (final r in [
-          ...data.wallets,
-          ...data.categories,
-          ...data.transactions,
-          ...data.imports.values
-        ]) {
+        for (final r in data.records) {
           if (!seen.add((r.kind, r.id)))
             throw const FormatException('Duplicate snapshot record');
           await _put(r);
@@ -78,45 +77,13 @@ class HostedCache extends GeneratedDatabase {
   Future<BudgetSnapshot> snapshot() async {
     final current = await cursor();
     if (current == null) throw StateError('Budget has not been downloaded');
-    final wallets = <ServerWallet>[],
-        categories = <ServerCategory>[],
-        entries = <ServerTransaction>[],
-        imports = <String, SmsImport>{};
-    for (final row
-        in await customSelect('SELECT kind,body FROM records ORDER BY id')
-            .get()) {
-      final json = jsonDecode(row.read<String>('body')) as Json;
-      switch (RecordKind.parse(row.read<String>('kind'))) {
-        case RecordKind.wallet:
-          wallets.add(ServerWallet(json));
-          break;
-        case RecordKind.category:
-          categories.add(ServerCategory(json));
-          break;
-        case RecordKind.transaction:
-          entries.add(ServerTransaction(json));
-          break;
-        case RecordKind.smsImport:
-          final origin = SmsImport(json);
-          imports[origin.id] = origin;
-          break;
-      }
-    }
-    final walletIds = {for (final w in wallets) w.id: w.currency};
-    final categoryIds = {for (final c in categories) c.id: c.income};
-    for (final t in entries) {
-      if (walletIds[t.walletId] != t.amount.currency ||
-          categoryIds[t.categoryId] != t.income) {
-        throw const FormatException('Invalid transaction reference');
-      }
-    }
-    entries.sort((a, b) {
-      final byTime = b.occurredAt.compareTo(a.occurredAt);
-      return byTime == 0 ? a.id.compareTo(b.id) : byTime;
-    });
-    final transactionIds = {for (final t in entries) t.id};
-    if (!transactionIds.containsAll(imports.keys))
-      throw const FormatException('Invalid import reference');
-    return BudgetSnapshot(current, wallets, categories, entries, imports);
+    final rows =
+        await customSelect('SELECT kind,body FROM records ORDER BY id').get();
+    return BudgetSnapshot(current, [
+      for (final row in rows)
+        ServerRecord.read(RecordKind.parse(row.read<String>('kind')),
+            jsonDecode(row.read<String>('body')) as Json)
+    ])
+      ..validate();
   }
 }
