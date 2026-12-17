@@ -96,6 +96,8 @@ export async function saveTransaction(
   const draft = transactionDraft.parse({ ...previous, ...values });
   if (isZero(draft.amount) || draft.income === draft.amount.startsWith('-') ||
       !wholeFrancs(draft.currency, draft.amount) || (draft.paid && draft.skipped)) throw invalid();
+  // Scheduled entries share the direction and currency of their schedule.
+  if (prior?.recurrence_id && (draft.income !== prior.income || draft.currency !== prior.currency)) throw invalid();
   const [wallet] = await referenced(tx, owner, 'wallet', [draft.wallet_id]);
   const [category] = await referenced(tx, owner, 'category', [draft.category_id]);
   if (wallet.currency !== draft.currency || category.income !== draft.income) throw invalid();

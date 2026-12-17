@@ -20,3 +20,10 @@
 - Files · contracts/openapi.yaml, contracts/examples/payment.json, backend/tests/ledger-entities.test.ts
 - Evidence · PostgreSQL 18.4: contract tests and the four ledger entity tests passed (10 of 10). Full suite passed 42 of 42 at the previous checkpoint. Not tested in a browser; the Flutter client needs SYNC-04 to read the new records.
 - Next · SYNC-04: read the new records in the client. API-05: staged import.
+
+## 2026-12-17T00:14:58.820Z | done | api
+
+- Work · Review fixes. A scheduled entry can no longer change direction or currency (422 instead of 503), and a wallet stays while an active phone posts to it
+- Files · backend/src/ledger/ledger.ts, entities.ts, tests/ledger-entities.test.ts
+- Evidence · Import and ledger entity tests passed on PostgreSQL 18.4 with new cases for each fix. Lint and typecheck clean
+- Next · Full backend suite and production build run with OPS-05

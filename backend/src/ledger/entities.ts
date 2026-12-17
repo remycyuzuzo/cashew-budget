@@ -1,9 +1,9 @@
-import { and, eq, getTableColumns, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, gt, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
   associatedTitles, budgetCategories, budgets, budgetTransactionExclusions, budgetWallets, categories,
-  categoryBudgetLimits, categoryParents, objectives, recurrenceSchedules, scannerDrafts, transactions, wallets,
+  categoryBudgetLimits, categoryParents, objectives, recurrenceSchedules, scannerDrafts, smsDevices, transactions, wallets,
 } from '../db/schema';
 import {
   appendChange, currency, instant, invalid, isZero, LedgerError, money, name, positiveMoney, recordId, wholeFrancs,
@@ -326,6 +326,13 @@ export async function deleteRecord(tx: Tx, owner: string, entity: RecordEntity, 
   const { table, cascade = [], links, hardDelete } = specs[entity];
   if (entity === 'category' && reserved.has(prior.id)) throw new LedgerError(409, 'reserved');
   if (await inUse(tx, owner, entity, prior.id)) throw new LedgerError(409, 'in_use');
+  if (entity === 'wallet') {
+    // A working phone posts to this wallet. Not part of inUse, so connecting a
+    // phone first never stops an import from replacing the starter wallet.
+    const [phone] = await tx.select({ id: smsDevices.id }).from(smsDevices).where(and(eq(smsDevices.userId, owner),
+      eq(smsDevices.walletId, prior.id), isNull(smsDevices.revokedAt), gt(smsDevices.expiresAt, new Date()))).limit(1);
+    if (phone) throw new LedgerError(409, 'in_use');
+  }
   for (const [child, column] of cascade) {
     const dependents = await tx.select({ id: specs[child].table.id }).from(specs[child].table)
       .where(alive(specs[child].table, owner, eq(column, prior.id)));

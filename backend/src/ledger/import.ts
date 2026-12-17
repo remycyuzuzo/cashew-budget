@@ -148,13 +148,17 @@ async function examine(tx: Tx, owner: string, batch: Batch) {
 // every account may already have.
 async function conflicts(tx: Tx, owner: string, { inserts }: ImportPlan) {
   const issues: Issue[] = [];
+  const reported = new Set<string>();
   const shared = new Set<string>(Object.values(correctionCategories));
+  // A schedule has no row of its own in the backup. The entry it came from does.
+  const entries = new Map(inserts.transactions.filter(row => row.recurrenceId).map(row => [`${row.recurrenceId}/${+row.originalDueAt!}`, row.id]));
+  const origin = new Map(inserts.recurrenceSchedules.map(row => [row.id, entries.get(`${row.id}/${+row.startsAt}`)!]));
   for (const [target, source, name] of [
     [wallets, inserts.wallets, 'wallets'], [categories, inserts.categories, 'categories'],
     [objectives, inserts.objectives, 'objectives'], [budgets, inserts.budgets, 'budgets'],
     [categoryBudgetLimits, inserts.categoryBudgetLimits, 'category_budget_limits'],
     [associatedTitles, inserts.associatedTitles, 'associated_titles'],
-    [recurrenceSchedules, inserts.recurrenceSchedules, 'transactions'], [transactions, inserts.transactions, 'transactions'],
+    [transactions, inserts.transactions, 'transactions'], [recurrenceSchedules, inserts.recurrenceSchedules, 'transactions'],
     [scannerDrafts, inserts.scannerDrafts, 'scanner_templates'],
   ] as [PgTable & { id: PgColumn; userId: PgColumn }, { id: string }[], SourceTable][]) {
     for (const { id } of await known(tx, owner, target, source.map(row => row.id))) {
@@ -163,7 +167,10 @@ async function conflicts(tx: Tx, owner: string, { inserts }: ImportPlan) {
           .where(and(eq(transactions.userId, owner), eq(transactions.walletId, id))).limit(1);
         if (used || await inUse(tx, owner, 'wallet', id)) issues.push({ level: 'error', table: name, source_id: id, code: 'wallet_in_use' });
       } else if (name !== 'categories' || !shared.has(id)) {
-        issues.push({ level: 'error', table: name, source_id: id, code: 'id_conflict' });
+        const sourceId = target === recurrenceSchedules ? origin.get(id)! : id;
+        if (reported.has(`${name}/${sourceId}`)) continue;
+        reported.add(`${name}/${sourceId}`);
+        issues.push({ level: 'error', table: name, source_id: sourceId, code: 'id_conflict' });
       }
     }
   }

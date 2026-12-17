@@ -7,8 +7,9 @@ import formats from 'ajv-formats';
 import { and, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { parse } from 'yaml';
+import { createDeviceService } from '../src/auth/devices';
 import { connect, type Database } from '../src/db/client';
-import { transactions, user } from '../src/db/schema';
+import { smsDevices, transactions, user } from '../src/db/schema';
 import { mutate, mutateAll, mutateBatch } from '../src/ledger/commands';
 import { resources, type Resource } from '../src/ledger/entities';
 import { listRows } from '../src/ledger/ledger';
@@ -231,6 +232,18 @@ test('transfers net to zero and corrections land on the stated balance', options
   await assertSynced(db, a);
 }));
 
+test('a wallet stays while a working phone posts to it', options, () => withAccounts(async (db, a) => {
+  const devices = createDeviceService(db, randomUUID());
+  const wallet = await add(db, a, 'wallets', { name: 'Phone money', currency: 'RWF' });
+  const issue = async () => (await devices.issue(a, { name: 'Phone', source: 'MoMo', wallet_id: wallet })).device.id;
+  const [revoked, expired] = [await issue(), await issue()];
+  await devices.revoke(a, revoked);
+  await assert.rejects(mutate(db, a, 'wallet', 'DELETE', wallet, remove()), { code: 'in_use' });
+  await db.update(smsDevices).set({ createdAt: new Date(0), expiresAt: new Date(1000) })
+    .where(eq(smsDevices.id, expired));
+  await mutate(db, a, 'wallet', 'DELETE', wallet, remove());
+}));
+
 test('one server-owned entry exists per due date across retries and parallel opens', options, () => withAccounts(async (db, a) => {
   const entries = async (id: string) => (await listRows(db, a, 'transaction')).filter(row => row.recurrence_id === id)
     .sort((x, y) => x.original_due_at! < y.original_due_at! ? -1 : 1);
@@ -261,6 +274,13 @@ test('one server-owned entry exists per due date across retries and parallel ope
   await open('2099-04-16T00:00:00Z');
   assert.equal((await entries(id)).length, 3);
   assert.equal(await paidBalance(db, a, '0'), -50000n);
+
+  const salary = await add(db, a, 'categories', { name: 'Salary', income: true });
+  await assert.rejects(mutate(db, a, 'transaction', 'PATCH', first.id,
+    edit({ income: true, amount: '50000', category_id: salary }, '2')), { status: 422 });
+  const dollars = await add(db, a, 'wallets', { name: 'Dollars', currency: 'USD' });
+  await assert.rejects(mutate(db, a, 'transaction', 'PATCH', first.id,
+    edit({ wallet_id: dollars, currency: 'USD' }, '2')), { status: 422 });
 
   const schedule = (await listRows(db, a, 'recurrence', id))[0];
   for (const patch of [{ starts_at: at }, { period_length: 2 }, { next_at: at }]) {

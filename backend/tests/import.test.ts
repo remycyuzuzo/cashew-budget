@@ -102,6 +102,13 @@ test('backup rows convert exactly and every exception is reported', () => {
   assert.deepEqual(inserts.accountSettings, [{ key: 'theme', value: 'dark' }, { key: 'first_day_of_week', value: 1 }]);
   assert.ok(!JSON.stringify(stageRow('app_settings', backup.app_settings![0])).includes('synthetic-secret'));
 
+  // A repeating transfer stays a transfer, because a schedule would edit one side.
+  const both = plan({ ...backup, transactions: backup.transactions!.map(item => ['out', 'in'].includes(item.transaction_pk as string)
+    ? { ...item, type: 2, reoccurrence: 3, period_length: 1, paid: 0 } : item) });
+  assert.deepEqual(both.issues.filter(issue => issue.code === 'repeat_dropped').map(issue => issue.source_id).sort(), ['in', 'out']);
+  assert.equal(both.inserts.recurrenceSchedules.length, 1);
+  assert.ok(both.inserts.transactions.filter(item => item.transferId).every(item => !item.recurrenceId));
+
   const codes = (data: Backup) => plan({ ...backup, ...data }).issues.filter(issue => issue.level === 'error')
     .map(issue => `${issue.source_id}:${issue.code}`);
   const more = (row: object) => ({ transactions: [...backup.transactions!, row as Record<string, unknown>] });
@@ -216,6 +223,14 @@ test('a staged import resumes, refuses bad references and activates once',
       assert.equal(clash.report!.ready, false);
       assert.ok(clash.report!.issues.some(issue => issue.code === 'id_conflict'));
       assert.ok(clash.report!.issues.some(issue => issue.code === 'wallet_in_use'));
+      // Every conflict names a row the owner can leave out, and only once.
+      const taken = clash.report!.issues.filter(issue => issue.code === 'id_conflict' && issue.table === 'transactions')
+        .map(issue => issue.source_id);
+      assert.equal(new Set(taken).size, taken.length);
+      assert.ok(taken.includes('rent::predict::1'));
+      await excludeRows(db, a, second.id, { table: 'transactions', source_ids: taken });
+      assert.ok(!(await validateImport(db, a, second.id)).report!.issues
+        .some(issue => issue.code === 'id_conflict' && issue.table === 'transactions'));
       await cancelImport(db, a, second.id);
       assert.equal((await db.select().from(importBatches).where(eq(importBatches.userId, a))).length, 1);
     } finally {

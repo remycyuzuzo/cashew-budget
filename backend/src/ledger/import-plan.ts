@@ -383,6 +383,7 @@ export function planImport(staged: { table: SourceTable; payload: unknown }[], n
 
   // Cashew keeps the schedule on its newest unpaid entry and numbers repeats in
   // the ID. That entry becomes the schedule, and earlier repeats link to it.
+  // A schedule writes one entry at a time, so it cannot keep both transfer legs equal.
   function linkSchedules(source: Map<string, Source<'transactions'>>, made: Map<string, Insert<typeof transactions>>) {
     const base = (key: string) => key.split('::predict::')[0];
     const schedules = new Map<string, { id: string; currency: string; income: boolean; dues: Set<number> }>();
@@ -391,7 +392,7 @@ export function planImport(staged: { table: SourceTable; payload: unknown }[], n
       const entry = made.get(key)!;
       if (row.paid || row.skip_paid || row.created_another_future_transaction) continue;
       const unit = units[row.reoccurrence ?? 0], length = row.period_length ?? 0;
-      if (!unit || unit === 'custom' || length < 1 || length > 1000 || schedules.has(base(key))) {
+      if (entry.transferId || !unit || unit === 'custom' || length < 1 || length > 1000 || schedules.has(base(key))) {
         report('warning', 'transactions', key, 'repeat_dropped');
         continue;
       }
@@ -410,7 +411,7 @@ export function planImport(staged: { table: SourceTable; payload: unknown }[], n
     for (const [key, row] of repeating) {
       const schedule = schedules.get(base(key)), entry = made.get(key)!;
       const due = row.original_date_due ?? row.date_created;
-      if (!schedule || entry.recurrenceId || schedule.dues.has(due) ||
+      if (!schedule || entry.transferId || entry.recurrenceId || schedule.dues.has(due) ||
           schedule.currency !== entry.currency || schedule.income !== entry.income) continue;
       schedule.dues.add(due);
       Object.assign(entry, { recurrenceId: schedule.id, originalDueAt: at(due) });
