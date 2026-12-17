@@ -73,7 +73,7 @@ class _FormatEditorState extends State<FormatEditor> {
   }
 
   Iterable<ServerCategory> get categories =>
-      widget.categories.where((c) => c.income == draft.income && !c.isReserved);
+      widget.categories.where((c) => c.income == draft.income && c.isMain);
   String? defaultCategory() =>
       (categories.where((c) => c.name == 'Uncategorized').firstOrNull ??
               categories.firstOrNull)

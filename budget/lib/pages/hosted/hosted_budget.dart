@@ -6,7 +6,11 @@ import '../automations/formats_page.dart';
 import '../automations/inbox_count.dart';
 import '../automations/inbox_page.dart';
 import '../automations/rules_page.dart';
+import '../imports/import_page.dart';
+import 'balance_editor.dart';
+import 'plans_page.dart';
 import 'record_editor.dart';
+import 'transfer_editor.dart';
 
 class HostedBudget extends StatelessWidget {
   final HostedRepository repository;
@@ -38,12 +42,24 @@ class HostedBudget extends StatelessWidget {
     if (saved == true && context.mounted) await onSaved();
   }
 
-  Future<void> openInbox(BuildContext context) async {
-    await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => InboxPage(
-            repository: repository, initial: data!, onExpired: onExpired)));
+  // For pages that can change the budget.
+  Future<void> openThenRefresh(BuildContext context, Widget page) async {
+    await Navigator.of(context)
+        .push<Object?>(MaterialPageRoute(builder: (_) => page));
     if (context.mounted) await onSaved();
   }
+
+  Future<void> openInbox(BuildContext context) => openThenRefresh(context,
+      InboxPage(repository: repository, initial: data!, onExpired: onExpired));
+
+  Future<void> openTransfer(BuildContext context, [ServerTransaction? entry]) =>
+      openThenRefresh(
+          context,
+          TransferEditor(
+              repository: repository,
+              data: data!,
+              existing: entry,
+              onExpired: onExpired));
 
   Future<void> openDevices(BuildContext context) =>
       Navigator.of(context).push<void>(MaterialPageRoute(
@@ -106,6 +122,48 @@ class HostedBudget extends StatelessWidget {
     ]);
   }
 
+  Widget more(BuildContext context, {required bool ready}) {
+    final wallets = data?.wallets ?? <ServerWallet>[];
+    final canMove = TransferEditor.possible(wallets);
+    return PopupMenuButton<VoidCallback>(
+        tooltip: 'More',
+        enabled: ready,
+        onSelected: (open) => open(),
+        itemBuilder: (_) => [
+              PopupMenuItem(
+                  enabled: canMove,
+                  value: () => openTransfer(context),
+                  child: Text(canMove
+                      ? 'Move money'
+                      : 'Move money (needs two wallets in one currency)')),
+              PopupMenuItem(
+                  enabled: wallets.isNotEmpty,
+                  value: () => openThenRefresh(
+                      context,
+                      BalanceEditor(
+                          repository: repository,
+                          data: data!,
+                          onExpired: onExpired)),
+                  child: const Text('Correct a balance')),
+              PopupMenuItem(
+                  value: () => openThenRefresh(
+                      context,
+                      PlansPage(
+                          repository: repository,
+                          initial: data!,
+                          onExpired: onExpired)),
+                  child: const Text('Budgets, goals and schedules')),
+              PopupMenuItem(
+                  value: () => openThenRefresh(
+                      context,
+                      ImportPage(
+                          api: repository.api,
+                          identity: repository.identity,
+                          onExpired: onExpired)),
+                  child: const Text('Import a backup')),
+            ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final budget = data;
@@ -137,6 +195,7 @@ class HostedBudget extends StatelessWidget {
               data: budget,
               builder: (context, count) => automation(context, count,
                   ready: budget != null && !quitting)),
+          more(context, ready: budget != null && !quitting),
           IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
@@ -211,8 +270,9 @@ class HostedBudget extends StatelessWidget {
                             transactions: budget.transactions,
                             categoryNames: categoryNames,
                             walletNames: walletNames,
-                            onEdit: (t) =>
-                                edit(context, RecordKind.transaction, t)),
+                            onEdit: (t) => t.transferId == null
+                                ? edit(context, RecordKind.transaction, t)
+                                : openTransfer(context, t)),
                       ]
                     ]))));
   }
@@ -281,7 +341,8 @@ class _TransactionListState extends State<_TransactionList> {
                   .formatCompactDate(t.occurredAt.toLocal()),
               if (t.source == 'sms') 'Automated · SMS',
               if (t.needsReview) 'Needs review',
-              if (!t.paid) 'Unpaid'
+              if (t.transferId != null) 'Transfer',
+              if (!t.paid) t.skipped ? 'Skipped' : 'Unpaid'
             ].whereType<String>().join(' · ')),
             trailing: Text(Money.display(t.amount.minor, t.amount.currency)),
             onTap: () => widget.onEdit(t)),

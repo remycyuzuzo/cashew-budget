@@ -340,7 +340,7 @@ class _ReceiptReviewState extends State<ReceiptReview> {
             value: category,
             options: {
               for (final c in widget.data.categories)
-                if (c.income == income && !c.isReserved) c.id: c.name
+                if (c.income == income && c.isMain) c.id: c.name
             },
             onChanged: busy ? null : (v) => setState(() => category = v)),
         ListTile(

@@ -33,6 +33,7 @@ class _RecordEditorState extends State<RecordEditor> {
   String code = 'RWF', date = '', operation = '', signature = '';
   bool income = false,
       paid = true,
+      skipped = false,
       saving = false,
       uncertain = false,
       conflict = false;
@@ -46,7 +47,7 @@ class _RecordEditorState extends State<RecordEditor> {
     final entry = widget.existing;
     return entry is ServerTransaction &&
         entry.source == 'sms' &&
-        entry.categoryId != category;
+        entry.categoryId != mainCategory;
   }
 
   @override
@@ -64,9 +65,10 @@ class _RecordEditorState extends State<RecordEditor> {
       amount.text = r.amount.decimal.replaceFirst('-', '');
       income = r.income;
       paid = r.paid;
+      skipped = r.skipped;
       date = r.timestamp;
       wallet = r.walletId;
-      category = r.categoryId;
+      category = r.subcategoryId ?? r.categoryId;
     } else if (r is ServerWallet) {
       title.text = r.name;
       code = r.currency;
@@ -113,6 +115,16 @@ class _RecordEditorState extends State<RecordEditor> {
   Iterable<ServerCategory> get choices => options.categories
       .where((c) => c.income == income && (!c.isReserved || c.id == category));
 
+  // A subcategory is saved together with its parent.
+  String? get parentCategory =>
+      options.categories.where((c) => c.id == category).firstOrNull?.parentId;
+  String? get mainCategory => parentCategory ?? category;
+  String categoryName(ServerCategory c) {
+    final parent =
+        options.categories.where((p) => p.id == c.parentId).firstOrNull;
+    return parent == null ? c.name : '${parent.name} › ${c.name}';
+  }
+
   void chooseCategory() {
     if (!choices.any((c) => c.id == category))
       category = choices.firstOrNull?.id;
@@ -150,14 +162,18 @@ class _RecordEditorState extends State<RecordEditor> {
       return {'name': title.text.trim(), 'income': income};
     return {
       'wallet_id': wallet,
-      'category_id': category,
+      'category_id': mainCategory,
+      'subcategory_id': parentCategory == null ? null : category,
       'currency': options.wallets.firstWhere((w) => w.id == wallet).currency,
       'amount': (income ? '' : '-') + amount.text.trim(),
       'title': title.text.trim(),
       'note': note.text,
       'occurred_at': date,
       'income': income,
-      'paid': paid
+      'paid': paid,
+      if (widget.existing case final ServerTransaction entry
+          when entry.skipped != skipped)
+        'skipped': skipped,
     };
   }
 
@@ -227,7 +243,7 @@ class _RecordEditorState extends State<RecordEditor> {
         LearnedPayment(
             title: entry.title,
             walletId: wallet!,
-            categoryId: category!,
+            categoryId: mainCategory!,
             income: income,
             amount: Money(amount.text.trim(), code),
             fee: fee?.currency == code ? fee : null,
@@ -396,7 +412,7 @@ class _RecordEditorState extends State<RecordEditor> {
                             items: [
                               for (final c in choices)
                                 DropdownMenuItem(
-                                    value: c.id, child: Text(c.name))
+                                    value: c.id, child: Text(categoryName(c)))
                             ],
                             validator: (v) => v == null
                                 ? 'Create a matching category first'
@@ -421,8 +437,21 @@ class _RecordEditorState extends State<RecordEditor> {
                             title: const Text('Paid'),
                             value: paid,
                             onChanged: canEdit
-                                ? (v) => setState(() => paid = v)
+                                ? (v) => setState(() {
+                                      paid = v;
+                                      if (v) skipped = false;
+                                    })
                                 : null),
+                        if (entry is ServerTransaction &&
+                            entry.recurrenceId != null)
+                          SwitchListTile(
+                              title: const Text('Skip this one'),
+                              subtitle: const Text(
+                                  'The schedule continues with the next date'),
+                              value: skipped,
+                              onChanged: canEdit && !paid
+                                  ? (v) => setState(() => skipped = v)
+                                  : null),
                       ],
                       if (error != null)
                         Text(error!,

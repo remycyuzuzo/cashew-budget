@@ -52,7 +52,7 @@ class _RuleEditorState extends State<RuleEditor> {
       ];
   Map<String, String> get categories => {
         for (final c in names.categories)
-          if (c.income == rule.income && !c.isReserved) c.id: c.name
+          if (c.income == rule.income && c.isMain) c.id: c.name
       };
 
   void change(VoidCallback action) => setState(() {

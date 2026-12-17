@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../struct/server/client.dart';
+import '../../struct/server/models.dart';
 
 /// What to say when a save did not return a result.
 String saveFailure(Object e) =>
@@ -13,6 +14,12 @@ String localMoment(BuildContext context, String time) {
   final dates = MaterialLocalizations.of(context);
   return '${dates.formatCompactDate(local)} '
       '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+}
+
+extension CategoryChoice on ServerCategory {
+  /// Whether a payment can be filed under this category by itself. A
+  /// subcategory also needs its parent.
+  bool get isMain => !isReserved && parentId == null;
 }
 
 /// A problem that a screen reader announces as soon as it appears.

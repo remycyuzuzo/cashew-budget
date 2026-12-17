@@ -68,7 +68,7 @@ class _ContactEditorState extends State<ContactEditor> {
           options: {
             null: 'Let rules decide',
             for (final c in widget.categories)
-              if (c.income == income && !c.isReserved) c.id: c.name
+              if (c.income == income && c.isMain) c.id: c.name
           },
           onChanged: saving ? null : (v) => change(() => onChanged(v)));
 

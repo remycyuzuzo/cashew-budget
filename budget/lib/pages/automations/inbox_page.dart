@@ -252,7 +252,7 @@ class _EntryReviewState extends State<_EntryReview> {
                         // Keeping the same category would not finish the review.
                         for (final c in widget.data.categories)
                           if (c.income == entry.income &&
-                              !c.isReserved &&
+                              c.isMain &&
                               c.id != entry.categoryId)
                             c.id: c.name
                       },
