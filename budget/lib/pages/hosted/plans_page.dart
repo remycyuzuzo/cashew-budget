@@ -4,11 +4,12 @@ import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/common.dart';
 import 'ledger_write.dart';
+import 'plan_editor.dart';
 
 typedef _Row = ({ServerRecord record, String title, String detail});
 
-/// Schedules, budgets and goals that came from a backup. They can be stopped
-/// or deleted here. The page says what the web app cannot do with them yet.
+/// Schedules, budgets, goals and the other records behind a budget. The page
+/// says what the web app cannot do with them yet.
 class PlansPage extends StatefulWidget {
   final HostedRepository repository;
   final BudgetSnapshot initial;
@@ -30,12 +31,27 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
   @override
   Future<void> Function() get onExpired => widget.onExpired;
 
+  Future<void> edit(RecordKind kind, [ServerRecord? record]) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => PlanEditor(
+            kind: kind,
+            existing: record,
+            data: data,
+            repository: repository,
+            onExpired: onExpired)));
+    // Also after leaving an unconfirmed change.
+    if (saved != false && mounted) await reload();
+  }
+
   // The list shows what the server has, also after an unconfirmed change.
   Future<void> change(String method, String path, ServerRecord record,
       [Json? values]) async {
     await write(method, '$path/${Uri.encodeComponent(record.id)}',
         version: record.version, record: values);
-    if (!mounted) return;
+    if (mounted) await reload();
+  }
+
+  Future<void> reload() async {
     try {
       final latest = await repository.afterWrite();
       if (!mounted) return;
@@ -62,17 +78,33 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
   String every(int length, String unit) =>
       length == 1 ? 'every $unit' : 'every $length ${unit}s';
 
-  Widget section(String name, String path, List<_Row> rows, {String? effect}) =>
-      rows.isEmpty
+  /// Without a kind the records can only be deleted. `missing` says what has
+  /// to exist before one can be added.
+  Widget section(String name, String path, List<_Row> rows,
+          {RecordKind? kind, String? effect, String? missing}) =>
+      rows.isEmpty && kind == null
           ? const SizedBox.shrink()
           : ExpansionTile(
               title: Text('$name (${rows.length})'),
               initiallyExpanded: rows.length <= 10,
               children: [
+                  if (kind != null)
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                            onPressed: saving || missing != null
+                                ? null
+                                : () => edit(kind),
+                            icon: const Icon(Icons.add),
+                            label: Text(
+                                missing ?? 'Add to ${name.toLowerCase()}'))),
                   for (final row in rows)
                     ListTile(
                         title: Text(row.title),
                         subtitle: Text(row.detail),
+                        onTap: kind == null || saving
+                            ? null
+                            : () => edit(kind, row.record),
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
                           if (row.record case final ServerRecurrence schedule)
@@ -96,7 +128,16 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
   @override
   Widget build(BuildContext context) {
     final categories = {for (final c in data.categories) c.id: c.name};
-    final budgets = {for (final b in data.budgets) b.id: b.name};
+    final budgets = {for (final b in data.budgets) b.id: b};
+    final noWallet = data.wallets.isEmpty ? 'Add a wallet first' : null;
+    final noCategory = data.categories.every((c) => c.isReserved)
+        ? 'Add a category first'
+        : null;
+    // Cashew keeps some limits as a share of their budget.
+    String limit(ServerCategoryLimit l) =>
+        budgets[l.budgetId]?.absoluteLimit == false
+            ? '${l.amount.decimal}%'
+            : money(l.amount);
     String day(DateTime time) =>
         MaterialLocalizations.of(context).formatCompactDate(time.toLocal());
     final sections = [
@@ -117,6 +158,8 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
                 ].join(' · ')
               )
           ],
+          kind: RecordKind.recurrence,
+          missing: noWallet ?? noCategory,
           effect: 'Its upcoming unpaid entries are deleted too. Past entries '
               'stay.'),
       section(
@@ -137,35 +180,52 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
                 ].join(' · ')
               )
           ],
+          kind: RecordKind.budget,
+          missing: noWallet,
           effect: 'Its category limits are deleted too.'),
-      section('Category limits', 'category-limits', [
-        for (final l in data.categoryLimits)
-          (
-            record: l,
-            title: categories[l.categoryId] ?? 'Category',
-            detail: '${money(l.amount)} · ${budgets[l.budgetId] ?? 'Budget'}'
-          )
-      ]),
-      section('Goals and loans', 'objectives', [
-        for (final o in data.objectives)
-          (
-            record: o,
-            title: o.name,
-            detail: [
-              o.type == 'loan' ? 'Loan' : 'Goal',
-              money(o.target),
-              if (o.archived) 'archived',
-            ].join(' · ')
-          )
-      ]),
-      section('Saved titles', 'associated-titles', [
-        for (final t in data.associatedTitles)
-          (
-            record: t,
-            title: t.title,
-            detail: categories[t.categoryId] ?? 'Category'
-          )
-      ]),
+      section(
+          'Category limits',
+          'category-limits',
+          [
+            for (final l in data.categoryLimits)
+              (
+                record: l,
+                title: categories[l.categoryId] ?? 'Category',
+                detail: '${limit(l)} · ${budgets[l.budgetId]?.name ?? 'Budget'}'
+              )
+          ],
+          kind: RecordKind.categoryLimit,
+          missing: data.budgets.isEmpty ? 'Add a budget first' : noCategory),
+      section(
+          'Goals and loans',
+          'objectives',
+          [
+            for (final o in data.objectives)
+              (
+                record: o,
+                title: o.name,
+                detail: [
+                  o.type == 'loan' ? 'Loan' : 'Goal',
+                  money(o.target),
+                  if (o.archived) 'archived',
+                ].join(' · ')
+              )
+          ],
+          kind: RecordKind.objective,
+          missing: noWallet),
+      section(
+          'Saved titles',
+          'associated-titles',
+          [
+            for (final t in data.associatedTitles)
+              (
+                record: t,
+                title: t.title,
+                detail: categories[t.categoryId] ?? 'Category'
+              )
+          ],
+          kind: RecordKind.associatedTitle,
+          missing: noCategory),
       section('Old email scanners (never run)', 'scanner-drafts', [
         for (final s in data.scannerDrafts)
           (
@@ -181,14 +241,11 @@ class _PlansPageState extends State<PlansPage> with LedgerWrite {
             child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 700),
                 child: ListView(padding: const EdgeInsets.all(16), children: [
-                  const Text('You can stop a scheduled payment or delete any '
-                      'of these. The web app cannot add or change them yet, '
-                      'or show progress towards budgets and goals.'),
+                  const Text('The web app does not show progress towards '
+                      'budgets and goals yet, or fill in saved titles.'),
                   const SizedBox(height: 12),
                   if (saving) const LinearProgressIndicator(),
                   if (error != null) ErrorNote(error!),
-                  if (sections.every((s) => s is SizedBox))
-                    const Text('None. Importing a backup can add them.'),
                   ...sections,
                 ]))));
   }

@@ -137,8 +137,8 @@ void main() {
       (tester) async {
     await open(tester);
     await more(tester, 'Budgets, goals and schedules');
-    expect(
-        find.textContaining('cannot add or change them yet'), findsOneWidget);
+    expect(find.textContaining('does not show progress'), findsOneWidget);
+    expect(find.textContaining('20000% · Food'), findsOneWidget);
     final schedule = (budget()['recurrences'] as List).single as Json;
     await tap(tester, find.byTooltip('Use schedule ${schedule['title']}'));
     expect(writes.last.method, 'PATCH');

@@ -5,6 +5,7 @@ import '../../struct/server/client.dart';
 import '../../struct/server/models.dart';
 import '../../struct/server/repository.dart';
 import '../automations/follow_up.dart';
+import 'category_names.dart';
 
 class RecordEditor extends StatefulWidget {
   final RecordKind kind;
@@ -47,7 +48,7 @@ class _RecordEditorState extends State<RecordEditor> {
     final entry = widget.existing;
     return entry is ServerTransaction &&
         entry.source == 'sms' &&
-        entry.categoryId != mainCategory;
+        entry.categoryId != categoryPair.$1;
   }
 
   @override
@@ -115,15 +116,9 @@ class _RecordEditorState extends State<RecordEditor> {
   Iterable<ServerCategory> get choices => options.categories
       .where((c) => c.income == income && (!c.isReserved || c.id == category));
 
-  // A subcategory is saved together with its parent.
-  String? get parentCategory =>
-      options.categories.where((c) => c.id == category).firstOrNull?.parentId;
-  String? get mainCategory => parentCategory ?? category;
-  String categoryName(ServerCategory c) {
-    final parent =
-        options.categories.where((p) => p.id == c.parentId).firstOrNull;
-    return parent == null ? c.name : '${parent.name} › ${c.name}';
-  }
+  (String?, String?) get categoryPair => category == null
+      ? (null, null)
+      : categoryParts(options.categories, category!);
 
   void chooseCategory() {
     if (!choices.any((c) => c.id == category))
@@ -162,8 +157,8 @@ class _RecordEditorState extends State<RecordEditor> {
       return {'name': title.text.trim(), 'income': income};
     return {
       'wallet_id': wallet,
-      'category_id': mainCategory,
-      'subcategory_id': parentCategory == null ? null : category,
+      'category_id': categoryPair.$1,
+      'subcategory_id': categoryPair.$2,
       'currency': options.wallets.firstWhere((w) => w.id == wallet).currency,
       'amount': (income ? '' : '-') + amount.text.trim(),
       'title': title.text.trim(),
@@ -243,7 +238,7 @@ class _RecordEditorState extends State<RecordEditor> {
         LearnedPayment(
             title: entry.title,
             walletId: wallet!,
-            categoryId: mainCategory!,
+            categoryId: categoryPair.$1!,
             income: income,
             amount: Money(amount.text.trim(), code),
             fee: fee?.currency == code ? fee : null,
@@ -412,7 +407,9 @@ class _RecordEditorState extends State<RecordEditor> {
                             items: [
                               for (final c in choices)
                                 DropdownMenuItem(
-                                    value: c.id, child: Text(categoryName(c)))
+                                    value: c.id,
+                                    child: Text(
+                                        categoryPath(options.categories, c)))
                             ],
                             validator: (v) => v == null
                                 ? 'Create a matching category first'
