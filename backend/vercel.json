@@ -1,5 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
+  "git": { "deploymentEnabled": false },
   "functions": {
     "src/app/api/queues/process-payment/route.ts": {
       "experimentalTriggers": [
