@@ -534,11 +534,22 @@ class SmsDevice {
   final String id, name, source, walletId, status;
   final DateTime expiresAt;
   final String? lastReceiptState;
-  final DateTime? lastReceiptAt;
-  SmsDevice._(this.id, this.name, this.source, this.walletId, this.status,
-      this.expiresAt, this.lastReceiptState, this.lastReceiptAt);
+  final DateTime? lastReceiptAt, lastSeenAt;
+  final int? pendingCount;
+  SmsDevice._(
+      this.id,
+      this.name,
+      this.source,
+      this.walletId,
+      this.status,
+      this.expiresAt,
+      this.lastReceiptState,
+      this.lastReceiptAt,
+      this.lastSeenAt,
+      this.pendingCount);
   factory SmsDevice.fromJson(Json json) {
     final last = field<Json?>(json, 'last_receipt');
+    final seen = field<String?>(json, 'last_used_at');
     return SmsDevice._(
         _id(json, 'id'),
         field<String>(json, 'name'),
@@ -549,7 +560,9 @@ class SmsDevice {
         last == null ? null : field<String>(last, 'state'),
         last == null
             ? null
-            : DateTime.parse(field<String>(last, 'received_at')));
+            : DateTime.parse(field<String>(last, 'received_at')),
+        seen == null ? null : DateTime.parse(seen),
+        field<int?>(json, 'pending_count'));
   }
   bool get active => status == 'active';
 }

@@ -14,6 +14,33 @@ const _receiptLabels = {
   'failed': 'could not be processed',
 };
 
+const deviceStaleAfter = Duration(hours: 24);
+
+// Null until the phone has connected once.
+String? deviceSeenLabel(SmsDevice device, DateTime now) {
+  final seen = device.lastSeenAt;
+  if (seen == null) return null;
+  final age = now.difference(seen);
+  String ago(int count, String unit) =>
+      '$count $unit${count == 1 ? '' : 's'} ago';
+  final when = age.inMinutes < 1
+      ? 'just now'
+      : age.inHours < 1
+          ? ago(age.inMinutes, 'minute')
+          : age.inDays < 1
+              ? ago(age.inHours, 'hour')
+              : ago(age.inDays, 'day');
+  final pending = device.pendingCount;
+  return 'Last seen $when${pending == null ? '' : ' · $pending pending'}';
+}
+
+bool deviceIsStale(SmsDevice device, DateTime now) {
+  final seen = device.lastSeenAt;
+  return device.active &&
+      seen != null &&
+      now.difference(seen) > deviceStaleAfter;
+}
+
 class DevicesPage extends StatefulWidget {
   final BudgetApi api;
   final ServerIdentity identity;
@@ -102,6 +129,7 @@ class _DevicesPageState extends State<DevicesPage> {
     final wallet =
         widget.wallets.where((w) => w.id == device.walletId).firstOrNull;
     final last = device.lastReceiptAt;
+    final seen = deviceSeenLabel(device, DateTime.now());
     return [
       '${device.source} → ${wallet?.name ?? 'Deleted wallet'}',
       device.active
@@ -113,6 +141,7 @@ class _DevicesPageState extends State<DevicesPage> {
           ? 'No messages received yet'
           : 'Last message ${dates.formatCompactDate(last.toLocal())}: '
               '${_receiptLabels[device.lastReceiptState] ?? device.lastReceiptState}',
+      if (seen != null) seen,
     ].join('\n');
   }
 
@@ -155,7 +184,23 @@ class _DevicesPageState extends State<DevicesPage> {
                                     ? Icons.phone_iphone
                                     : Icons.phonelink_erase),
                                 title: Text(device.name),
-                                subtitle: Text(describe(device)),
+                                subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(describe(device)),
+                                      // A quiet day looks the same as a phone
+                                      // that stopped sending.
+                                      if (deviceIsStale(device, DateTime.now()))
+                                        Text(
+                                            'No contact for over ${deviceStaleAfter.inHours} hours. If you have '
+                                            'made a payment since, run Send '
+                                            'pending on the iPhone.',
+                                            style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .error)),
+                                    ]),
                                 isThreeLine: true,
                                 trailing: device.active
                                     ? TextButton(

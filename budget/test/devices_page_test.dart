@@ -9,6 +9,31 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('last contact, pending count and the stale threshold', () {
+    final now = DateTime.utc(2026, 12, 10, 12);
+    SmsDevice device(Duration? age, {int? pending, String status = 'active'}) =>
+        SmsDevice.fromJson({
+          'id': 'device', 'name': 'Phone', 'source': 'MoMo', 'wallet_id': '0',
+          'status': status, 'expires_at': '2027-03-10T15:00:00.000Z',
+          'last_receipt': null, 'pending_count': pending,
+          'last_used_at': age == null ? null : now.subtract(age).toIso8601String(),
+        });
+    String? label(Duration? age, [int? pending]) =>
+        deviceSeenLabel(device(age, pending: pending), now);
+    expect(label(null), isNull);
+    expect(label(const Duration(seconds: 59), 0),
+        'Last seen just now · 0 pending');
+    expect(label(const Duration(minutes: 1)), 'Last seen 1 minute ago');
+    expect(label(const Duration(hours: 23), 3),
+        'Last seen 23 hours ago · 3 pending');
+    expect(label(const Duration(days: 2), 1), 'Last seen 2 days ago · 1 pending');
+    expect(deviceIsStale(device(null), now), isFalse);
+    expect(deviceIsStale(device(deviceStaleAfter), now), isFalse);
+    const late = Duration(hours: 24, seconds: 1);
+    expect(deviceIsStale(device(late), now), isTrue);
+    expect(deviceIsStale(device(late, status: 'revoked'), now), isFalse);
+  });
+
   final fixtures = jsonDecode(File(Platform.environment['CASHEW_FIXTURE'] ??
           '../contracts/examples/payment.json')
       .readAsStringSync()) as Json;
@@ -91,8 +116,19 @@ void main() {
       'state': 'needs_review',
       'received_at': '2026-12-10T15:20:00.000Z'
     };
+    final seen = DateTime.now().toUtc();
+    rows.single
+      ..['last_used_at'] = seen.toIso8601String()
+      ..['pending_count'] = 2;
     await press(find.byTooltip('Refresh devices'));
     expect(find.textContaining('needs review'), findsOneWidget);
+    expect(find.textContaining('2 pending'), findsOneWidget);
+    expect(find.textContaining('No contact'), findsNothing);
+    rows.single['last_used_at'] =
+        seen.subtract(const Duration(days: 3)).toIso8601String();
+    await press(find.byTooltip('Refresh devices'));
+    expect(find.textContaining('Last seen 3 days ago'), findsOneWidget);
+    expect(find.textContaining('No contact for over 24 hours'), findsOneWidget);
     expect(find.textContaining('csh_sms_', skipOffstage: false), findsNothing);
 
     // The token of an unconfirmed device is lost, so the user must revoke it.
