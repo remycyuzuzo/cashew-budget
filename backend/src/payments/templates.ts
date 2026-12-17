@@ -68,10 +68,12 @@ export async function evaluateLive(tx: Tx, owner: string, input: Message, wallet
   )).where(and(eq(smsTemplates.userId, owner), eq(smsTemplates.enabled, true), isNotNull(smsTemplates.activeVersion)));
   const published = rows.map(row => withIdentity(row.id, row.version, row.definition))
     .filter(template => template.sender === input.sender);
-  if (!published.length) {
+  const evaluation = evaluate(published, input, context);
+  // The owner's formats come first. The built-in one still reads what none of
+  // them covers, such as payments when only an income format was added.
+  if (evaluation.result.status !== 'matched' && evaluation.result.review_reason === 'no_template') {
     return { ...evaluateBuiltIn(input, walletId, context), label: 'momo-payment-v1' };
   }
-  const evaluation = evaluate(published, input, context);
   const used = rows.find(row => row.id === evaluation.result.template_id);
   return { ...evaluation, label: used ? `${used.name} v${used.version}` : null };
 }

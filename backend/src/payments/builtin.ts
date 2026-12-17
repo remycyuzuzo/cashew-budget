@@ -3,8 +3,8 @@ import {
   decide, review, utf8Span, type Context, type Evaluation, type Message, type ReviewReason,
 } from './template';
 
-// The verified MoMo payment format, used until the owner publishes a format of
-// their own for that sender.
+// The verified MoMo payment format, used for messages that none of the owner's
+// own published formats matches.
 export const builtInId = 'built-in-momo';
 
 const reasons: Record<string, ReviewReason> = {

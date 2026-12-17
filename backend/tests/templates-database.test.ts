@@ -30,7 +30,7 @@ test('published formats drive live posting and stay versioned',
       SMS_ENCRYPTION_KEY: randomBytes(32).toString('hex'), SMS_FINGERPRINT_KEY: randomUUID() });
     const inbox = createInbox(db, cipher);
     const { run } = createJobs(db, createProcessor(db, cipher), async () => undefined);
-    let deviceId = '', reference = 0;
+    let deviceId = '', momoId = '', reference = 0;
 
     type Body = Record<string, unknown> & { id: string; active_version: number | null; versions: unknown[] };
     const call = async (method: string, path: string[], body?: unknown, as: string = owner, from = origin) => {
@@ -42,9 +42,10 @@ test('published formats drive live posting and stay versioned',
       return { status: response.status, body: await response.json() as Body };
     };
     const text = (shop: string) => `Paid 1,500 RWF to ${shop} on 2026-12-10 16:00. Ref R${++reference}.`;
-    const deliver = async (message: string) => {
-      const { receipt_id: id } = await inbox.accept({ owner, device_id: deviceId, source: 'SHOPPAY' }, {
-        delivery_id: randomUUID(), sender: 'SHOPPAY', received_at: '2026-12-10T16:01:00+02:00', message });
+    const deliver = async (message: string, sender = 'SHOPPAY') => {
+      const { receipt_id: id } = await inbox.accept(
+        { owner, device_id: sender === 'SHOPPAY' ? deviceId : momoId, source: sender }, {
+        delivery_id: randomUUID(), sender, received_at: '2026-12-10T16:01:00+02:00', message });
       const outcome = await run(id);
       const [receipt] = await db.select().from(smsReceipts)
         .where(and(eq(smsReceipts.userId, owner), eq(smsReceipts.id, id)));
@@ -158,9 +159,43 @@ test('published formats drive live posting and stay versioned',
       const repeated = text('Twice');
       assert.equal((await deliver(repeated)).outcome, 'posted');
       assert.equal((await deliver(repeated)).reason, 'possible_duplicate');
+
+      // An income format for MoMo leaves built-in payments working. A message it
+      // excludes, or two formats match, still never reaches the built-in one.
+      momoId = (await createDeviceService(db, randomUUID())
+        .issue(owner, { name: 'MoMo', source: 'MoMo', wallet_id: '0' })).device.id;
+      const salary = await add('category', { name: 'Salary', income: true });
+      const income = { ...definition, sender: 'MoMo', direction: 'income', fallback_category_id: salary,
+        required_phrases: ['You have received'], excluded_phrases: [],
+        fields: [
+          { field: 'principal', required: true, after: 'received ', before: ' from ', occurrence: 1 },
+          { field: 'title', required: true, after: ' from ', before: ' on ', occurrence: 1 },
+          { field: 'event_time', required: true, after: ' on ', before: '.', occurrence: 1 },
+        ] };
+      const publishNew = async (name: string, body: object) => {
+        const made = (await call('POST', [], { name, definition: body, examples: [] })).body.id;
+        assert.equal((await call('POST', [made, 'publish'], { version: 1, expected_active_version: null })).status, 200);
+        return made;
+      };
+      const payment = () => `TxId:F${++reference}*S*Your payment of 1,000 RWF to Sample Shop was completed at ` +
+        '2026-12-10 17:19:31. Fee 0 RWF.*EN#';
+      const incomeId = await publishNew('MoMo income', income);
+      const paid = await deliver(payment(), 'MoMo');
+      assert.ok(paid.entry && 'amount' in paid.entry);
+      assert.deepEqual([paid.outcome, paid.entry.amount, paid.link.templateId], ['posted', '-1000', null]);
+      const received = await deliver('You have received 700 RWF from Friend on 2026-12-10 16:00.', 'MoMo');
+      assert.deepEqual([received.outcome, received.link.templateId], ['posted', incomeId]);
+      assert.equal((await deliver('Your airtime offer is ready.', 'MoMo')).reason, 'no_template');
+      const own = { ...income, direction: 'expense', fallback_category_id: food, required_phrases: ['Your payment of'],
+        excluded_phrases: ['Sample Shop'] };
+      const ownId = await publishNew('MoMo payment', own);
+      assert.equal((await deliver(payment(), 'MoMo')).reason, 'non_payment');
+      await call('PATCH', [ownId], { enabled: false });
+      for (const name of ['One', 'Two']) await publishNew(name, { ...own, excluded_phrases: [] });
+      assert.equal((await deliver(payment(), 'MoMo')).reason, 'template_tie');
     } finally {
       await db.delete(user).where(inArray(user.id, [owner, other]));
-      await db.delete(loginAttempts).where(eq(loginAttempts.key, 'sms:' + deviceId));
+      await db.delete(loginAttempts).where(inArray(loginAttempts.key, [deviceId, momoId].map(id => 'sms:' + id)));
       await db.$client.end();
     }
   });
