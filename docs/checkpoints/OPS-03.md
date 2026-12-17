@@ -27,3 +27,10 @@
 - Files · scripts/check.mjs, scripts/hosting.test.mjs, backend/scripts/schema-drift.mjs, backend/package.json, .github/workflows, cloudflare/wrangler.jsonc, cloudflare/README.md
 - Evidence · Fresh clone of 15d1bbb0 plus these files on Windows with npm ci and a temporary PostgreSQL 18.4: 15 repo, 45 backend (0 skipped) and 26 Flutter tests, lint, typecheck, schema drift, migrations twice, Next build, Flutter release with 404 assets. Planted .env.local database URLs were not used. Final hosting files retested after the run. An added table and a re-enabled Firebase job both failed as intended. Wrangler 4.172.1 dry run accepted both environments. Not run: the workflow on GitHub, any deploy, Vercel preview settings
 - Next · OPS-04: scope Vercel secrets to Production and give previews their own database. At cutover Remy decides on the Firebase files; scripts/deploy_and_build_windows.bat still runs firebase deploy by hand
+
+## 2026-12-17T00:35:35.076Z | done | api
+
+- Work · Install the PostgreSQL 18 client in the backend workflow so the OPS-05 restore test is not skipped on GitHub
+- Files · .github/workflows/checks.yml
+- Evidence · The same install commands gave pg_dump 18.7 in an ubuntu:24.04 container. Hosting tests passed. Not run on GitHub
+- Next · After the next pull request, confirm the backend job ran the restore test
