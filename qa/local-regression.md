@@ -87,6 +87,7 @@ With the same terminal variables and fresh accounts, set `$env:CASHEW_QA_API_ORI
 | `node qa/device-rejections.mjs` | Phone tokens can submit an SMS and nothing else. Bad credentials, wrong sources, budget reads, cross-site issuance and another account's revocation are refused. Expiry needs a changed clock, so `backend/tests/auth-devices.test.ts` covers it. |
 | `node qa/closed-app-sms.mjs` | Submits a payment as the Shortcut would while the browser is closed. It appears once as an expense of 1,000 RWF, keeps a category corrected in the app, and ignores replays. The local stack has no queue, so recovery is tested and the hosted queue callback is not. Set `CASHEW_QA_CRON_SECRET` to the API's `CRON_SECRET` and use a new first account. |
 | `node qa/rules-api.mjs` | Checks formats, amount and time limits, overnight windows, fees, contacts, rule order, ties, history and account isolation over HTTP. Needs `CASHEW_QA_CRON_SECRET` and two new accounts. |
+| `node qa/automation-ui.mjs` | Teaches a format by selecting text, publishes it, sets up a contact, reorders rules by mouse and keyboard, settles inbox messages and opens each page at phone size. Needs a new first account and takes about two minutes. |
 
 Set `CASHEW_QA_BROWSER_2` to the full path of `msedge.exe` to use Edge as the second profile. The first account must start at zero RWF. The API allows eight sign-ins per account in five minutes, so running every script in a row can return 429.
 

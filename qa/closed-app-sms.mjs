@@ -79,7 +79,7 @@ try {
   await browser.see('Edit transaction');
   await browser.click('Category');
   await browser.click('Groceries');
-  await browser.click('Save');
+  await browser.click('Save this payment only');
   await browser.see('Needs review (0)');
   const [corrected] = await expenses();
   assert.deepEqual([corrected.id, corrected.category_id, corrected.needs_review, corrected.amount],

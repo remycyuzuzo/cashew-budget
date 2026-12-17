@@ -72,11 +72,22 @@ export async function openProfile(name, executable = chrome, dir) {
           .map(n => n.textContent).join('');
         const box = e.getBoundingClientRect();
         return { text: (e.getAttribute('aria-label') || own).trim(), input: 'value' in e, value: e.value,
-          x: box.x + box.width / 2, y: box.y + box.height / 2, area: box.width * box.height };
+          left: box.x, top: box.y, x: box.x + box.width / 2, y: box.y + box.height / 2, area: box.width * box.height };
       }).filter(n => n.area && (n.text || n.input));
   })()`);
   const screen = async () => (await nodes()).map(n => n.text).join('\n');
   const see = text => until(`${name} sees "${text}"`, async () => (await screen()).includes(text));
+  // True when a height is in view. Otherwise scroll towards it.
+  async function reveal(y) {
+    const [width, height] = await evaluate('[innerWidth, innerHeight]');
+    if (y > 0 && y < height - 20) return true;
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: width / 2, y: height / 2,
+      deltaX: 0, deltaY: y - height / 2 });
+    await sleep(300);
+    return false;
+  }
+  const resize = (width, height) => cdp('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 1, mobile: false });
   async function click(text, input = false) {
     const find = async () => (await nodes())
       .filter(n => n.input === input && (n.text === text || n.text.startsWith(text + '\n')))
@@ -86,12 +97,35 @@ export async function openProfile(name, executable = chrome, dir) {
       const before = await find();
       await sleep(250);
       const now = await find();
-      return now && before && now.x === before.x && now.y === before.y && now;
+      if (!now || !before || now.x !== before.x || now.y !== before.y) return null;
+      return await reveal(now.y) ? now : null;
     });
-    const mouse = { x: at.x, y: at.y, button: 'left', clickCount: 1 };
-    await cdp('Input.dispatchMouseEvent', { ...mouse, type: 'mousePressed' });
-    await cdp('Input.dispatchMouseEvent', { ...mouse, type: 'mouseReleased' });
+    await drag(at, at);
+    // A resting pointer opens a tooltip that repeats the button's name.
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1, buttons: 0 });
+  }
+  async function drag(from, to) {
+    const mouse = (type, { x, y }) => cdp('Input.dispatchMouseEvent', { type, x, y, clickCount: 1,
+      button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from, buttons: 0 });
+    await mouse('mousePressed', from);
+    for (let step = 1; step <= 8 && from !== to; step++) {
+      await mouse('mouseMoved', { x: from.x + (to.x - from.x) * step / 8, y: from.y + (to.y - from.y) * step / 8 });
+      await sleep(30);
+    }
+    await mouse('mouseReleased', to);
     await sleep(300);
+  }
+  // Flutter tracks the Shift key itself, so press it as a person would.
+  async function key(name, shift = false) {
+    const codes = { Shift: 16, Enter: 13, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Tab: 9 };
+    const send = (type, pressed, modifiers) => cdp('Input.dispatchKeyEvent', { type, key: pressed, modifiers,
+      code: pressed === 'Shift' ? 'ShiftLeft' : pressed, windowsVirtualKeyCode: codes[pressed] });
+    if (shift) await send('rawKeyDown', 'Shift', 8);
+    await send('rawKeyDown', name, shift ? 8 : 0);
+    await send('keyUp', name, shift ? 8 : 0);
+    if (shift) await send('keyUp', 'Shift', 0);
+    await sleep(150);
   }
   async function fill(label, value) {
     await click(label, true);
@@ -128,5 +162,5 @@ export async function openProfile(name, executable = chrome, dir) {
     return dir;
   }
   await cdp('Page.enable');
-  return { name, cdp, evaluate, screen, see, click, fill, value, open, signIn, shot, close };
+  return { name, cdp, evaluate, nodes, screen, see, click, drag, key, reveal, resize, fill, value, open, signIn, shot, close };
 }
