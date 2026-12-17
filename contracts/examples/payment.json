@@ -28,6 +28,7 @@
       "expires_at": "2027-03-10T15:00:00.000Z",
       "revoked_at": null,
       "last_used_at": null,
+      "pending_count": null,
       "status": "active",
       "last_receipt": null
     },

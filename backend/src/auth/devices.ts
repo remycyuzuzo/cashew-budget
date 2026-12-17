@@ -29,6 +29,7 @@ function dto(row: DeviceRow, now: Date, lastReceipt: LastReceipt | null = null) 
     expires_at: row.expiresAt.toISOString(),
     revoked_at: row.revokedAt?.toISOString() ?? null,
     last_used_at: row.lastUsedAt?.toISOString() ?? null,
+    pending_count: row.pendingCount,
     status: row.revokedAt ? 'revoked' : row.expiresAt <= now ? 'expired' : 'active',
     last_receipt: lastReceipt,
   };

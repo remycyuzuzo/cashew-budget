@@ -551,6 +551,8 @@ export const smsDevices = pgTable('sms_devices', {
   expiresAt: instant('expires_at').notNull(),
   revokedAt: instant('revoked_at'),
   lastUsedAt: instant('last_used_at'),
+  // What the phone last said it still had to send. Null until it reports one.
+  pendingCount: integer('pending_count'),
   ...timestamps(),
 }, t => [
   primaryKey({ columns: [t.userId, t.id] }),
@@ -558,6 +560,7 @@ export const smsDevices = pgTable('sms_devices', {
   foreignKey({ columns: [t.userId, t.walletId], foreignColumns: [wallets.userId, wallets.id],
     name: 'sms_device_own_wallet' }),
   check('sms_device_scope', sql`${t.scope} = 'sms:submit'`),
+  check('sms_device_pending_count', sql`${t.pendingCount} >= 0`),
   check('sms_device_expiry', sql`${t.expiresAt} > ${t.createdAt}`),
 ]);
 

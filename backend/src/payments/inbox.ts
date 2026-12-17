@@ -3,13 +3,16 @@ import { and, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { SmsKeys } from '../config';
 import type { Database } from '../db/client';
-import { loginAttempts, pendingJobs, smsReceipts } from '../db/schema';
+import { loginAttempts, pendingJobs, smsDevices, smsReceipts } from '../db/schema';
 
 export const submission = z.strictObject({
   delivery_id: z.uuid(),
   sender: z.string().min(1).max(80),
   received_at: z.iso.datetime({ offset: true }).refine(v => Number.isFinite(Date.parse(v))),
   message: z.string().min(1).max(2048),
+  // Messages still waiting on the phone after this one. Not part of the replay
+  // fingerprint, because it changes between attempts.
+  pending_count: z.number().int().min(0).max(1_000_000).optional(),
 });
 
 export class IntakeError extends Error {
@@ -85,6 +88,10 @@ export function createInbox(db: Database, cipher: InboxCipher) {
       'payload', value.sender, receivedAt.toISOString(), value.message);
     const id = randomUUID();
     return db.transaction(async tx => {
+      if (value.pending_count !== undefined) {
+        await tx.update(smsDevices).set({ pendingCount: value.pending_count })
+          .where(and(eq(smsDevices.userId, device.owner), eq(smsDevices.id, device.device_id)));
+      }
       const [created] = await tx.insert(smsReceipts).values({
         userId: device.owner, id, deviceId: device.device_id, deliveryId: value.delivery_id,
         payloadFingerprint, senderFingerprint: cipher.fingerprint('sender', value.sender),

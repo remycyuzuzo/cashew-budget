@@ -71,6 +71,13 @@
       "when": 1797452569028,
       "tag": "0009_open_ended_loans",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797466877160,
+      "tag": "0010_device_pending_count",
+      "breakpoints": true
     }
   ]
 }

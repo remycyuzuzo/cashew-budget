@@ -66,7 +66,12 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       for (const message of ['Your OTP is 483920', '483920 is your verification code', 'PIN: 4839']) {
         assert.equal(await status(handler(request({ ...submission, message }))), 422, message);
       }
+      for (const pending_count of [-1, 1.5, '2', null, 1_000_001]) {
+        assert.equal(await status(handler(request({ ...submission, pending_count }))), 422, String(pending_count));
+      }
       assert.equal((await receipts()).length, 0);
+      const pending = async () => (await devices.list(owner))[0].pending_count;
+      assert.equal(await pending(), null);
 
       // Fail after both inserts, immediately before commit.
       const failing: Database = Object.create(db);
@@ -87,8 +92,15 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       assert.deepEqual([...raced, again].map(response => response.status), [202, 202, 202]);
       assert.equal(new Set(bodies.map(body => body.receipt_id)).size, 1);
       assert.deepEqual(Object.keys(bodies[0]), ['receipt_id']);
-      const conflict = await handler(request(changed));
+      // The phone's count changes between attempts, and older Shortcuts omit it.
+      for (const [count, expected] of [[3, 3], [0, 0], [2, 2], [undefined, 2]]) {
+        const replay = await handler(request({ ...submission, pending_count: count }));
+        assert.deepEqual([replay.status, await replay.json(), await pending()], [202, bodies[0], expected]);
+      }
+      const conflict = await handler(request({ ...changed, pending_count: 9 }));
       assert.deepEqual([conflict.status, await conflict.json()], [409, { error: 'delivery_conflict' }]);
+      assert.equal(await pending(), 2, 'A refused request changes nothing');
+      assert.ok((await devices.list(owner))[0].last_used_at);
 
       const [row, ...extra] = await receipts();
       assert.equal(extra.length, 0);
@@ -96,7 +108,7 @@ test('SMS intake commits once, replays safely and rejects untrusted input',
       assert.equal(row.state, 'accepted');
       assert.deepEqual((await devices.list(owner)).map(device => device.last_receipt),
         [{ state: 'accepted', received_at: row.createdAt.toISOString() }]);
-      assert.deepEqual(dispatched, [row.id, row.id, row.id]);
+      assert.deepEqual(dispatched, Array(7).fill(row.id));
       assert.equal(cipher.open(owner, row.id, row), submission.message);
       assert.throws(() => cipher.open(owner, randomUUID(), row), 'Ciphertext is bound to its receipt');
       const stored = JSON.stringify(row);

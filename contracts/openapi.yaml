@@ -1017,6 +1017,11 @@ components:
         sender: { type: string, minLength: 1, maxLength: 80 }
         received_at: { type: string, format: date-time }
         message: { type: string, minLength: 1, maxLength: 2048 }
+        pending_count:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          description: Messages still waiting on the phone after this one. It may differ between attempts with the same delivery_id.
     Receipt:
       type: object
       additionalProperties: false
@@ -1038,7 +1043,7 @@ components:
     Device:
       type: object
       additionalProperties: false
-      required: [id, name, scope, source, wallet_id, expires_at, revoked_at, last_used_at, status, last_receipt]
+      required: [id, name, scope, source, wallet_id, expires_at, revoked_at, last_used_at, pending_count, status, last_receipt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1048,6 +1053,7 @@ components:
         expires_at: { type: string, format: date-time }
         revoked_at: { type: [string, 'null'], format: date-time }
         last_used_at: { type: [string, 'null'], format: date-time }
+        pending_count: { type: [integer, 'null'], minimum: 0, description: The last count the phone reported. Null if it never sent one. }
         status: { type: string, enum: [active, expired, revoked] }
         last_receipt:
           oneOf:
